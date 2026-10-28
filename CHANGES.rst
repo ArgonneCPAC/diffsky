@@ -1,8 +1,10 @@
-0.3.12 (unreleased)
+0.3.12 (2026-10-28)
 -------------------
 - Add new sub-package diffsky/sed_models and diffsky/morphology_models (https://github.com/ArgonneCPAC/diffsky/pull/519)
 - Update readthedocs tutorials to use new sub-packages (https://github.com/ArgonneCPAC/diffsky/pull/533)
 - Add logsm_surv_obs_galpop function to calculate surviving stellar mass (https://github.com/ArgonneCPAC/diffsky/pull/542)
+- Update conventions for ex-situ properties of satellites in new kernels in sed_models (https://github.com/ArgonneCPAC/diffsky/pull/526)
+- make OU26 mocks using new kernels in diffsky/sed_models/ou26 (https://github.com/ArgonneCPAC/diffsky/pull/527)
 
 
 0.3.11 (2026-10-22)
