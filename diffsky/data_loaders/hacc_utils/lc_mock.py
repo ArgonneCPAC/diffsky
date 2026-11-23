@@ -681,7 +681,7 @@ def add_morphology_quantities_to_diffsky_data(
         lc_data["x_nfw"],
         lc_data["y_nfw"],
         lc_data["z_nfw"],
-        envelop=True,
+        envelope=True,
         ellipticity_type=0,
     )
 
