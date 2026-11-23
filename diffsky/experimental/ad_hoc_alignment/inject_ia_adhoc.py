@@ -1,13 +1,13 @@
 """
-Inject IA into DiffSky Mock Catalog
+Inject IA into Diffsky Mock Catalog
 Author: Jiachuan Xu
-This script is a standalone script that injects IA into the DiffSky Mock Catalog ad hoc with native DiffSky format.
+This script is a standalone script that injects IA into the Diffsky Mock Catalog ad hoc with native Diffsky format.
 IA strategy:
 - resolved central galaxies: align with the host halo shape
 - unresolved central galaxies: random orientation
 - satellite galaxies: radial alignment to the position vector from the central galaxy to the satellite galaxy
 
-Native DiffSky format: HDF5 file with filename convention
+Native Diffsky format: HDF5 file with filename convention
     lc_cores-aaa.b.diffsky_gals.hdf5
 where aaa is the timestep index and b is the lightcone patch index. Redshift decreases as stepnumber increases.
 The HDF5 file strcture is flat table. Example structure is shown below:
@@ -395,7 +395,7 @@ def main():
     import h5py
     import numpy as np
 
-    parser = argparse.ArgumentParser(description="Inject IA into DiffSky Mock Catalog")
+    parser = argparse.ArgumentParser(description="Inject IA into Diffsky Mock Catalog")
     parser.add_argument("input_file", type=str, help="Input HDF5 file")
     parser.add_argument("output_file", type=str, help="Output HDF5 file")
     parser.add_argument(
