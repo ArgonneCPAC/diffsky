@@ -1,6 +1,6 @@
 """Standalone script for alignment functions.
 This script collects functions needed for a central + radial alignment strategy for IA injection from halotools.
-Original functions developed by Nick van Alfen, altered by Jiachuan Xu to be compatible with DiffSky Mock Catalog.
+Original functions developed by Nick van Alfen, altered by Jiachuan Xu to be compatible with Diffsky Mock Catalog.
 """
 
 import math
