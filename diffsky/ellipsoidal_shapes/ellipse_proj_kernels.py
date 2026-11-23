@@ -1,7 +1,19 @@
 """Calculate 2d ellipse from projecting a 3d triaxial ellipsoid
 
-Use Euler ZXZ rotation formula to align the ellipsoid body frame x-y-z with the line-of-sight
-(LoS) frame u-v-LoS, and finally project onto the uv-plane.
+There are many coordinate systems involved in this projection calculation, so let's clarify the definition first:
+- simulation frame: the coordinate of the underlying N-body simulation, where x, y, z are defined by the simulation box axes. 
+- ellipsoid body frame: the coordinate system defined by the ellipsoid's principal axes, where x is along the major axis (length a), 
+  y is along the intermediate axis (length b), and z is along the minor axis (length c). The ellipsoid is defined by the equation 
+  (x/a)^2 + (y/b)^2 + (z/c)^2 = 1. The ellipsoid body frame is related to the simulation frame by a rotation matrix R, which is defined
+  by the ZXZ Euler angles of the ellipsoid's principal axes in the simulation frame. 
+- observer frame: the coordinate system defined by the observer's line-of-sight (LoS) direction, where u and v are the axes in the 
+  plane of the sky, and LoS is along the line of sight. Galaxy shapes are measured in this projected plane of sky. The most common 
+  definition of the u-v axes is the West-North RA-Dec system. LoS is defined pointing from the observer to the galaxy. Therefore, 
+  a right-handed coordinate system is (u, v, -LoS). 
+  By default, the simulation frame-observer frame is converted this way: the +z direction is the north pole, and +x direction is RA=0. 
+
+This module focuses on projecting the 3D ellipsoid defined in the simulation frame to the 2D observer sky plane, and calculating 
+the resulting 2D ellipticity defined in the observer frame. 
 
 Two projection methods are available via the `envelop` flag:
   envelop=True  (default) — correct 2D silhouette via Schur complement of S33
@@ -11,6 +23,10 @@ https://ui.adsabs.harvard.edu/abs/2016ApJ...830..123C/abstract (Chen+16)
 
 Four types of ellipticity definitions are available via the `ellipticity_type` flag,
 see https://arxiv.org/abs/astro-ph/0107431 Section 2.2.1 for the definitions.
+- 0 (Default): ellipticity = e = 1-q
+- 1: ellipticity = g = (1-q)/(1+q) (reduced shear)
+- 2: ellipticity = delta = (1-q^2)/(1+q^2) (distortion)
+- 3: ellipticity = eta = -ln(q) (conformal shear)
 
 Credits:
     - Claude Code: implementation of the JAX projection, debugging, refactoring
@@ -84,9 +100,11 @@ def compute_ellipse2d_in_sim_frame(
     A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelop=True, ellipticity_type=0
 ):
     """
-    Calculate the observed 2D ellipse parameters of a 3D triaxial ellipsoid in the simulation frame,
-    given the ellipsoid's axes lengths (a, b, c) and the observed x and y axes in the simulation
-    frame (obs_x, obs_y).
+    Calculate the observed 2D ellipse parameters of a 3D triaxial ellipsoid (in simulation frame).
+    All the input arguments of this function are defined in the N-body simulation frame. 
+    The 3D ellipsoid is defined by its axes lengths (a, b, c) and axes directions (A_v, B_v, C_v).
+    The 2D plane where the ellipsoid is projected onto is defined by the observed x and y axes (obs_x, obs_y).
+    This function will return the Ellipse2DParams of the projected 2D ellipse. 
     Parameters:
     -----------
     A_v, B_v, C_v : jax.numpy.ndarray, shape (N, 3)
@@ -97,8 +115,19 @@ def compute_ellipse2d_in_sim_frame(
         The observed unit x and unit y axes in the simulation frame.
     envelop : bool, optional
         Whether to apply the envelope correction to the 2D ellipse parameters.
-    ellipticity_type : int, optional
-        The type of ellipticity to compute.
+        If envelop is True, the 2D ellipse is the full projected shadow or silhouette of the 3D ellipsoid.
+            Technically, the 2D ellipse quadratic form matrix is the Schur complement of the 3D version.
+        If envelop is False, the 2D ellipse is the z=0 cross-section of the 3D ellipsoid (if projected along z).
+            Technically, the 2D ellipse quadratic form matrix is the sub-matrix of the 3D version.
+    ellipticity_type: int, optional
+        Definition of the ellipticity returned in the Ellipse2DParams. See
+            https://arxiv.org/abs/astro-ph/0107431
+        Define the axis ratio q = beta/alpha of the projected 2D ellipse, then
+        - 0 (Default): ellipticity = e = 1-q
+        - 1: ellipticity = g = (1-q)/(1+q) (reduced shear)
+        - 2: ellipticity = delta = (1-q^2)/(1+q^2) (distortion)
+        - 3: ellipticity = eta = -ln(q) (conformal shear)
+
     Returns:
     --------
     Ellipse2DParams : namedtuple of arrays of shape (N,)
@@ -149,7 +178,8 @@ def compute_ellipse2d_in_sim_frame(
 
 @partial(jjit, static_argnums=(6, 7))
 def compute_ellipse2d(a, b, c, mu, phi, omega, envelop=True, ellipticity_type=0):
-    """Compute 2d ellipse parameters defined line-of-sight projection of 3d ellipsoid
+    """
+    Compute 2d ellipse parameters defined line-of-sight projection of 3d ellipsoid
 
     Parameters
     ----------
@@ -562,16 +592,6 @@ def observer_frame_axes_from_ra_dec(ra_deg, dec_deg, ascending_ra_deg=0.0):
     ra_deg, dec_deg : array_like, shape (N,)  [degrees]
         ra_deg in [0, 360), dec_deg in [-90, 90]
     ascending_ra_deg : float, optional [degrees]
-        Right ascension of the ascending node (default = 0, i.e. x-axis points toward RA=0, Dec=0).
-    Returns
-    -------
-    x_prime : ndarray (N, 3)  West = direction of decreasing RA
-    y_prime : ndarray (N, 3)  North = direction of increasing Dec
-    Parameters
-    ----------
-    ra_rad, dec_rad : array_like, shape (N,)  [radians]
-        ra_rad in [0, 2Pi), dec_rad in [-Pi/2, Pi/2]
-    ascending_ra_rad : float, optional
         Right ascension of the ascending node (default = 0, i.e. x-axis points toward RA=0, Dec=0).
     Returns
     -------
