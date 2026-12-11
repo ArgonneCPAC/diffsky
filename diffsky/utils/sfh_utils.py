@@ -94,6 +94,10 @@ def logsm_surv_obs_galpop(
     logsm_obs : array, shape (ng, )
         Base-10 log of the total stellar mass formed in units of Msun
 
+    imf_params : dict
+        Dictionary of IMF model parameters.
+        See dsps.imf.surviving_mstar for IMF model options.
+
     Returns
     -------
     logsm_surv_obs : array, shape (ng, )
