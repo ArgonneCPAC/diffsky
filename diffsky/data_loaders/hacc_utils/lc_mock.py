@@ -29,6 +29,7 @@ from ...experimental.black_hole_modeling.black_hole_accretion_rate import (
 )
 from ...experimental.black_hole_modeling.utils import approximate_ssfr_percentile
 from ...experimental.size_modeling import smzr_bulge, smzr_disk
+from ...fake_sats import conc_mass
 from ...fake_sats import halo_boundary_functions as hbf
 from ...fake_sats import nfw_config_space as nfwcs
 from ...fake_sats import vector_utilities as vecu
@@ -758,15 +759,25 @@ def reposition_satellites(sim_info, lc_data, diffsky_data, ran_key, fixed_conc=5
     # xyz coords of host halos are in comoving units, so convert Rhalo to comoving
     host_radius_mpc_com = host_radius_mpc_phys * (1 + lc_data["redshift_true"])
 
+    x1 = lc_data["top_host_infall_fof_halo_eigS1X"]
+    y1 = lc_data["top_host_infall_fof_halo_eigS1Y"]
+    z1 = lc_data["top_host_infall_fof_halo_eigS1Z"]
+    major_axes = np.array((x1, y1, z1)).T
+
+    x2 = lc_data["top_host_infall_fof_halo_eigS2X"]
+    y2 = lc_data["top_host_infall_fof_halo_eigS2Y"]
+    z2 = lc_data["top_host_infall_fof_halo_eigS2Z"]
+    mid_axes = np.array((x2, y2, z2)).T
+
     n_cores = host_logmp_obs.shape[0]
-    axis_key, nfw_key = jran.split(ran_key, 2)
-    major_axes = jran.uniform(axis_key, minval=-1, maxval=1, shape=(n_cores, 3))
+    conc_key, nfw_key = jran.split(ran_key, 2)
+
     b_to_a = np.ones(n_cores)
     c_to_a = np.ones(n_cores)
-    conc = np.zeros(n_cores) + fixed_conc
+    conc = conc_mass.mc_conc_mass(conc_key, host_logmp_obs, lc_data["redshift_true"])
 
     args = (nfw_key, host_radius_mpc_com, conc, major_axes, b_to_a, c_to_a)
-    host_centric_pos = nfwcs.mc_ellipsoidal_positions(*args)
+    host_centric_pos = nfwcs.mc_ellipsoidal_positions(*args, mid_axes=mid_axes)
 
     new_pos = host_centric_pos + host_pos
     msk_cen = np.reshape(lc_data["central"] == 1, (n_cores, 1))
