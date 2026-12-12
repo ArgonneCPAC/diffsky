@@ -27,7 +27,7 @@ build:
       - wget -q https://github.com/ArgonneCPAC/diffsky-data/releases/download/mock-galaxies-v4/diffsky_dummy_version_name_ssp_data.hdf5 -P docs/source/mock_download_dir
       - wget -q https://github.com/ArgonneCPAC/diffsky-data/releases/download/mock-galaxies-v4/diffsky_dummy_version_name_transmission_curves.hdf5 -P docs/source/mock_download_dir
       - wget -q https://github.com/ArgonneCPAC/diffsky-data/releases/download/mock-galaxies-v4/diffsky_dummy_version_name_t_table.hdf5 -P docs/source/mock_download_dir
-      - wget -q https://github.com/ArgonneCPAC/diffsky-data/releases/download/mock-galaxies-v2/testing_lj_mock_config.yaml -P docs/source/mock_download_dir
+      - wget -q https://github.com/ArgonneCPAC/diffsky-data/releases/download/mock-galaxies-v4/testing_lj_mock_config.yaml -P docs/source/mock_download_dir
 
       - wget -q https://github.com/ArgonneCPAC/diffsky-data/releases/download/mock-galaxies-v4/lc_cores-442.843.diffsky_gals.hdf5 -P docs/source/mock_download_dir
       - wget -q https://github.com/ArgonneCPAC/diffsky-data/releases/download/mock-galaxies-v4/lc_cores-453.843.diffsky_gals.hdf5 -P docs/source/mock_download_dir
