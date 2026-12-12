@@ -13,7 +13,7 @@ from .vector_utilities import (
 
 
 def mc_ellipsoidal_positions(
-    ran_key, rhalo, conc, major_axes, b_to_a, c_to_a, mid_axes=None
+    ran_key, rhalo, conc, major_axes, b_to_a, c_to_a, *, mid_axes=None
 ):
     """Generate Monte Carlo realization of halo-centric xyz positions according to
     an ellipsoidal NFW distribution
