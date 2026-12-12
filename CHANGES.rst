@@ -6,6 +6,7 @@
 - Update conventions for ex-situ properties of satellites in new kernels in sed_models (https://github.com/ArgonneCPAC/diffsky/pull/526)
 - make OU26 mocks using new kernels in diffsky/sed_models/ou26 (https://github.com/ArgonneCPAC/diffsky/pull/527)
 - Distribute satellites in mock as NFW ellipsoid aligned with halo shape (https://github.com/ArgonneCPAC/diffsky/pull/543)
+- Add surviving stellar mass as `logsm_surv` column of mock
 
 
 0.3.11 (2026-10-22)
