@@ -52,6 +52,7 @@ def mc_lc_data_sfh(
     *,
     cosmo_params=flat_wcdm.PLANCK15,
     logmp_cutoff=11.0,
+    n_sfh_table=N_SFH_TABLE,
 ):
     """
     Generate a monte carlo lightcone of host halos and subhalos.
@@ -81,7 +82,7 @@ def mc_lc_data_sfh(
 
     logt0 = halopop.logt0
     t0 = 10**logt0
-    t_table = jnp.linspace(T_TABLE_MIN, t0, N_SFH_TABLE)
+    t_table = jnp.linspace(T_TABLE_MIN, t0, n_sfh_table)
 
     is_central = halopop.central.astype(int)
     n_tot = len(is_central)
@@ -131,6 +132,7 @@ def weighted_lc_data_sfh(
     *,
     cosmo_params=flat_wcdm.PLANCK15,
     logmp_cutoff=11.0,
+    n_sfh_table=N_SFH_TABLE,
 ):
     """Weighted lightcone of halos with diffstar SFH
 
@@ -161,7 +163,7 @@ def weighted_lc_data_sfh(
 
     logt0 = halopop.logt0
     t0 = 10**logt0
-    t_table = jnp.linspace(T_TABLE_MIN, t0, N_SFH_TABLE)
+    t_table = jnp.linspace(T_TABLE_MIN, t0, n_sfh_table)
 
     is_central = halopop.central.astype(int)
     n_tot = len(is_central)
@@ -211,6 +213,7 @@ def mc_lc_data_sfh_centrals(
     *,
     cosmo_params=flat_wcdm.PLANCK15,
     logmp_cutoff=11.0,
+    n_sfh_table=N_SFH_TABLE,
 ):
     """Weighted lightcone of host halos with diffstar SFH
 
@@ -237,7 +240,7 @@ def mc_lc_data_sfh_centrals(
 
     logt0 = cenpop.logt0
     t0 = 10**logt0
-    t_table = jnp.linspace(T_TABLE_MIN, t0, N_SFH_TABLE)
+    t_table = jnp.linspace(T_TABLE_MIN, t0, n_sfh_table)
 
     lc_data = LCDataSFHCentrals(
         cen_weight=cenpop.cen_weight,
@@ -265,6 +268,7 @@ def weighted_lc_data_sfh_centrals(
     *,
     cosmo_params=flat_wcdm.PLANCK15,
     logmp_cutoff=11.0,
+    n_sfh_table=N_SFH_TABLE,
 ):
     """Weighted lightcone of host halos with diffstar SFH
 
@@ -294,7 +298,7 @@ def weighted_lc_data_sfh_centrals(
 
     logt0 = cenpop.logt0
     t0 = 10**logt0
-    t_table = jnp.linspace(T_TABLE_MIN, t0, N_SFH_TABLE)
+    t_table = jnp.linspace(T_TABLE_MIN, t0, n_sfh_table)
 
     lc_data = LCDataSFHCentrals(
         cen_weight=cenpop.cen_weight,
