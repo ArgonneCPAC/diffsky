@@ -90,6 +90,7 @@ def mc_lc_data_phot(
     *,
     cosmo_params=flat_wcdm.PLANCK15,
     logmp_cutoff=11.0,
+    n_sfh_table=N_SFH_TABLE,
     **kwargs,
 ):
     """
@@ -211,7 +212,7 @@ def mc_lc_data_phot(
 
     logt0 = halopop.logt0
     t0 = 10**logt0
-    t_table = jnp.linspace(T_TABLE_MIN, t0, N_SFH_TABLE)
+    t_table = jnp.linspace(T_TABLE_MIN, t0, n_sfh_table)
 
     is_central = halopop.central.astype(int)
     n_tot = len(is_central)
@@ -272,6 +273,7 @@ def weighted_lc_data_phot(
     *,
     cosmo_params=flat_wcdm.PLANCK15,
     logmp_cutoff=11.0,
+    n_sfh_table=N_SFH_TABLE,
     **kwargs,
 ):
     """
@@ -397,7 +399,7 @@ def weighted_lc_data_phot(
 
     logt0 = halopop.logt0
     t0 = 10**logt0
-    t_table = jnp.linspace(T_TABLE_MIN, t0, N_SFH_TABLE)
+    t_table = jnp.linspace(T_TABLE_MIN, t0, n_sfh_table)
 
     is_central = halopop.central.astype(int)
     n_tot = len(is_central)
@@ -457,6 +459,7 @@ def mc_lc_data_phot_centrals(
     z_phot_table,
     logmp_cutoff=11.0,
     cosmo_params=flat_wcdm.PLANCK15,
+    n_sfh_table=N_SFH_TABLE,
     **kwargs,
 ):
     """
@@ -551,7 +554,7 @@ def mc_lc_data_phot_centrals(
 
     logt0 = cenpop.logt0
     t0 = 10**logt0
-    t_table = jnp.linspace(T_TABLE_MIN, t0, N_SFH_TABLE)
+    t_table = jnp.linspace(T_TABLE_MIN, t0, n_sfh_table)
 
     precomputed_ssp_mag_table = psspp.get_precompute_ssp_mag_redshift_table(
         tcurves, ssp_data, z_phot_table, cosmo_params
@@ -592,6 +595,7 @@ def weighted_lc_data_phot_centrals(
     z_phot_table,
     logmp_cutoff=11.0,
     cosmo_params=flat_wcdm.PLANCK15,
+    n_sfh_table=N_SFH_TABLE,
     **kwargs,
 ):
     """
@@ -691,7 +695,7 @@ def weighted_lc_data_phot_centrals(
 
     logt0 = cenpop.logt0
     t0 = 10**logt0
-    t_table = jnp.linspace(T_TABLE_MIN, t0, N_SFH_TABLE)
+    t_table = jnp.linspace(T_TABLE_MIN, t0, n_sfh_table)
 
     precomputed_ssp_mag_table = psspp.get_precompute_ssp_mag_redshift_table(
         tcurves, ssp_data, z_phot_table, cosmo_params
