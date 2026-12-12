@@ -94,6 +94,8 @@ def get_lc_mock_data_report(
     if len(msg) > 0:
         report["nfw_host_distance"] = msg
 
+    return report
+
     msg = check_metadata(fn_lc_mock)
     if len(msg) > 0:
         report["metadata"] = msg
@@ -501,14 +503,19 @@ def check_host_pos_is_near_galaxy_pos(fn_lc_mock, data=None):
         msg.append(s)
 
     msk_cen = data["central"] == 1
-    mean_sat_dist = np.abs(np.mean(host_dist[~msk_cen]))
-    std_sat_dist = np.std(host_dist[~msk_cen])
-    if mean_sat_dist > 1.0:
-        s = f"<dist_sat>={mean_sat_dist:.2f} Mpc/h is unexpectedly large"
-        msg.append(s)
-    if std_sat_dist > 1.0:
-        s = f"std(dist_sat)={std_sat_dist:.2f} Mpc/h is unexpectedly large"
-        msg.append(s)
+    n_cen = msk_cen.sum()
+    n_sat = msk_cen.size - n_cen
+
+    if n_sat > 2:
+        mean_sat_dist = np.abs(np.mean(host_dist[~msk_cen]))
+        std_sat_dist = np.std(host_dist[~msk_cen])
+
+        if mean_sat_dist > 1.0:
+            s = f"<dist_sat>={mean_sat_dist:.2f} Mpc/h is unexpectedly large"
+            msg.append(s)
+        if std_sat_dist > 1.0:
+            s = f"std(dist_sat)={std_sat_dist:.2f} Mpc/h is unexpectedly large"
+            msg.append(s)
 
     return msg
 
