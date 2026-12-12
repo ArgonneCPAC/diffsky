@@ -94,8 +94,6 @@ def get_lc_mock_data_report(
     if len(msg) > 0:
         report["nfw_host_distance"] = msg
 
-    return report
-
     msg = check_metadata(fn_lc_mock)
     if len(msg) > 0:
         report["metadata"] = msg
