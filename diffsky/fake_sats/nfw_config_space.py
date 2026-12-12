@@ -5,10 +5,16 @@ from jax import random as jran
 from scipy import special
 
 from .rotations3d import rotation_matrices_from_vectors
-from .vector_utilities import rotate_vector_collection
+from .vector_utilities import (
+    elementwise_dot,
+    normalized_vectors,
+    rotate_vector_collection,
+)
 
 
-def mc_ellipsoidal_positions(ran_key, rhalo, conc, major_axes, b_to_a, c_to_a):
+def mc_ellipsoidal_positions(
+    ran_key, rhalo, conc, major_axes, b_to_a, c_to_a, mid_axes=None
+):
     """Generate Monte Carlo realization of halo-centric xyz positions according to
     an ellipsoidal NFW distribution
 
@@ -21,25 +27,36 @@ def mc_ellipsoidal_positions(ran_key, rhalo, conc, major_axes, b_to_a, c_to_a):
     conc : ndarray, shape (n, )
 
     major_axes : ndarray, shape (n, 3)
+        Axis of the largest eigenvector
 
     b_to_a : ndarray, shape (n, )
 
     c_to_a : ndarray, shape (n, )
+
+    mid_axes : ndarray, shape (n, 3), optional
+        Axis of the middle eigenvector.
+        If None, a random direction will be chosen.
 
     Returns
     -------
     pos : ndarray, shape (n, 3)
 
     """
-    n = conc.shape[0]
-    x_axes = np.tile([1, 0, 0], n).reshape((n, 3))
-    rotations = rotation_matrices_from_vectors(x_axes, major_axes)
-
     a = rhalo / ((b_to_a * c_to_a) ** (1 / 3))
     b = a * b_to_a
     c = a * c_to_a
-    pos_xyz = np.vstack(random_nfw_ellipsoid(ran_key, conc, a, b, c)).T
-    pos = rotate_vector_collection(rotations, pos_xyz)
+    x, y, z = random_nfw_ellipsoid(ran_key, conc, a, b, c)
+
+    if mid_axes is None:
+        n = conc.shape[0]
+        x_axes = np.tile([1, 0, 0], n).reshape((n, 3))
+        rotations = rotation_matrices_from_vectors(x_axes, major_axes)
+        pos_xyz = np.vstack((x, y, z)).T
+        pos = rotate_vector_collection(rotations, pos_xyz)
+    else:
+        e1, e2, e3 = _get_orthonormal_frames(major_axes, mid_axes)
+        pos = x[:, None] * e1 + y[:, None] * e2 + z[:, None] * e3
+
     return pos
 
 
@@ -123,6 +140,27 @@ def _random_spherical_position(u):
     z = cos_t
 
     return x, y, z
+
+
+def _get_orthonormal_frames(major_axes, mid_axes):
+    """Basis unit vectors (e1, e2, e3) with e1 || major, e2 || mid."""
+    major_axes = np.asarray(major_axes, dtype=np.float64)
+    mid_axes = np.asarray(mid_axes, dtype=np.float64)
+
+    e1 = normalized_vectors(major_axes)
+
+    # Protect against major_axes not exactly perpendicular to mid_axes
+    mid_proj_e1 = elementwise_dot(mid_axes, e1)[:, None] * e1
+    mid_axes_clipped = mid_axes - mid_proj_e1
+    e2 = normalized_vectors(mid_axes_clipped)
+
+    e3 = np.cross(e1, e2)
+
+    msg = "mid_axes is zero or parallel to major_axes for some halos"
+    if not np.all(np.isfinite(e2)):
+        raise ValueError(msg)
+
+    return e1, e2, e3
 
 
 def random_nfw_radial_position(ran_key, conc, randoms=None):
