@@ -177,7 +177,11 @@ def add_metadata_diffstar_columns(metadata, incl_in_situ=False):
     logMsun = u.dex(u.Msun)
     metadata["logsm_obs"] = (
         str(logMsun),
-        "Log10 of stellar mass at z",
+        "Log10 of total stellar mass formed at z",
+    )
+    metadata["logsm_surv"] = (
+        str(logMsun),
+        "Log10 of surviving stellar mass at z, accounting for mass lost from passive evolution",
     )
     metadata["logssfr_obs"] = (
         str(u.dex(1 / u.yr)),

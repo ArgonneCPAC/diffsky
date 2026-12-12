@@ -38,7 +38,7 @@ from ...sed_models.ou26 import diffsky_param_wrapper_merging as dpwm
 from ...sed_models.ou26.dustpop.tw_dust import DEFAULT_DUST_PARAMS
 from ...sed_models.ou26.kernels import dbk_photline_kernels as gd_dbkspkm
 from ...sed_models.ou26.kernels import phot_kernels_in_situ as gd_phkern
-from ...utils import cosmo_utils
+from ...utils import cosmo_utils, sfh_utils
 from .. import io_utils as iou
 from .. import load_ssp_data
 from . import lightcone_utils as hlu
@@ -129,6 +129,7 @@ PHOT_INFO_KEYS_OUT = (
     "delta_mag_ssp_scatter",
     "uran_pmerge",
     "p_merge",
+    "logsm_surv",
 )
 
 MORPH_KEYS_OUT = ("bulge_to_total", *dbk.DEFAULT_FBULGE_PARAMS._fields)
@@ -589,6 +590,13 @@ def add_dbk_phot_quantities_to_mock(
 
     # Convert to dict
     dbk_phot_info = dbk_phot_info._asdict()
+
+    dbk_phot_info["logsm_surv"] = sfh_utils.logsm_surv_obs_galpop(
+        dbk_phot_info["t_table"],
+        dbk_phot_info["sfh_table"],
+        diffsky_data["t_obs"],
+        dbk_phot_info["logsm_obs"],
+    )
 
     # Discard columns storing non-tabular data
     dbk_phot_info.pop("t_table")
