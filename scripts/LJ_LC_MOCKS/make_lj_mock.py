@@ -2,6 +2,7 @@
 
 To run a unit test of this script:
     python scripts/LJ_LC_MOCKS/make_lj_mock.py scripts/LJ_LC_MOCKS/testing_lj_mock_config.yaml -machine poboy
+    python scripts/LJ_LC_MOCKS/add_galaxy_id_to_mock.py scripts/LJ_LC_MOCKS/testing_lj_mock_config.yaml -drn_mock ci_test_output/dummy_version_name
     python scripts/LJ_LC_MOCKS/inspect_lc_mock.py scripts/LJ_LC_MOCKS/testing_lj_mock_config.yaml -ignore_synth
 
 To run a local test on poboy:
