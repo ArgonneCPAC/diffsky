@@ -9,9 +9,9 @@ from diffmah import DiffmahParams
 from diffstar import DiffstarParams
 
 from ... import phot_utils
-from ...experimental import mc_diffstarpop_wrappers as mcdw
-from ...experimental import precompute_ssp_phot as psspp
-from ...experimental.kernels import (
+from ...sed_models.ou26 import mc_diffstarpop_wrappers as mcdw
+from ...sed_models.ou26 import precompute_ssp_phot as psspp
+from ...sed_models.ou26.kernels import (
     dbk_photline_kernels,
     dbk_sed_kernels,
     mc_randoms,
