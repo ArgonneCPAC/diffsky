@@ -16,16 +16,13 @@ Reading and analyzing Diffsky mocks
 ------------------------------------
 Diffsky generates mock galaxy catalogs by populating
 simulated cosmological lightcones of halos with synthetic galaxies.
-The tutorials below show how to load Diffsky mock data with OpenCosmo
-(the default format for most mocks),
-or alternatively using the flat hdf5 files natively produced by Diffsky
-(mostly for Diffsky developers).
+The tutorials below show how to load Diffsky mock data with OpenCosmo-formatted data.
+(the default format for most mocks).
 
 .. toctree::
     :maxdepth: 1
 
     demo_diffsky_recompute_from_mock_opencosmo.ipynb
-    demo_diffsky_recompute_from_mock.ipynb
 
 
 Generating synthetic lightcones
