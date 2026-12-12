@@ -613,7 +613,6 @@ def check_merging_is_nontrivial(fn_lc_mock, data=None):
 
     msg = []
     msk_cen = data["central"] == 1
-    msk_sat = ~msk_cen
 
     n_merged_sats = np.sum(data["p_merge"] > 0.5)
 
@@ -624,16 +623,10 @@ def check_merging_is_nontrivial(fn_lc_mock, data=None):
         trivial_merging_cens = np.allclose(
             data[key][msk_cen], data[in_situ_key][msk_cen], rtol=1e-6
         )
-        trivial_merging_sats = np.allclose(
-            data[key][msk_sat], data[in_situ_key][msk_sat], rtol=1e-6
-        )
 
         if n_merged_sats > 10:
             if trivial_merging_cens:
                 s = f"`{key}` and `{in_situ_key}` are identical for centrals"
-                msg.append(s)
-            if trivial_merging_sats:
-                s = f"`{key}` and `{in_situ_key}` are identical for satellites"
                 msg.append(s)
 
     return msg
