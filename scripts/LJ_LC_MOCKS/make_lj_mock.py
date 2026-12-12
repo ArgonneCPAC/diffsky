@@ -2,6 +2,7 @@
 
 To run a unit test of this script:
     python scripts/LJ_LC_MOCKS/make_lj_mock.py scripts/LJ_LC_MOCKS/testing_lj_mock_config.yaml -machine poboy
+    python scripts/LJ_LC_MOCKS/add_galaxy_id_to_mock.py scripts/LJ_LC_MOCKS/testing_lj_mock_config.yaml -drn_mock ci_test_output/dummy_version_name
     python scripts/LJ_LC_MOCKS/inspect_lc_mock.py scripts/LJ_LC_MOCKS/testing_lj_mock_config.yaml -ignore_synth
 
 To run a local test on poboy:
@@ -37,9 +38,9 @@ from diffsky.data_loaders.hacc_utils import load_lc_cf_synthetic as llcs
 from diffsky.data_loaders.hacc_utils import metadata_mock
 from diffsky.data_loaders.mock_utils import get_mock_version_name
 from diffsky.experimental import mc_lightcone_halos as mclh
-from diffsky.experimental import precompute_ssp_phot as psspp
 from diffsky.param_utils import DIFFSKY_FIT_PARAMS
-from diffsky.param_utils import diffsky_param_wrapper_merging as dpwm
+from diffsky.sed_models.ou26 import diffsky_param_wrapper_merging as dpwm
+from diffsky.sed_models.ou26 import precompute_ssp_phot as psspp
 
 DRN_LJ_CF_LCRC = "/lcrc/group/cosmodata/simulations/LastJourney/coretrees/forest"
 DRN_LJ_CF_POBOY = "/Users/aphearin/work/DATA/LastJourney/coretrees"

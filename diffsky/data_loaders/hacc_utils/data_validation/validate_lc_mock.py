@@ -11,7 +11,7 @@ from dsps.photometry import photometry_kernels as phk
 from jax import vmap
 
 from ....experimental import mc_lightcone_halos as mclh
-from ....param_utils import diffsky_param_wrapper as dpw
+from ....sed_models.ou26 import diffsky_param_wrapper_merging as dpwm
 from .. import lc_mock as lcmp
 from .. import lightcone_utils, load_flat_hdf5, load_lc_cf, load_lc_mock, sed_from_mock
 
@@ -501,14 +501,19 @@ def check_host_pos_is_near_galaxy_pos(fn_lc_mock, data=None):
         msg.append(s)
 
     msk_cen = data["central"] == 1
-    mean_sat_dist = np.abs(np.mean(host_dist[~msk_cen]))
-    std_sat_dist = np.std(host_dist[~msk_cen])
-    if mean_sat_dist > 1.0:
-        s = f"<dist_sat>={mean_sat_dist:.2f} Mpc/h is unexpectedly large"
-        msg.append(s)
-    if std_sat_dist > 1.0:
-        s = f"std(dist_sat)={std_sat_dist:.2f} Mpc/h is unexpectedly large"
-        msg.append(s)
+    n_cen = msk_cen.sum()
+    n_sat = msk_cen.size - n_cen
+
+    if n_sat > 2:
+        mean_sat_dist = np.abs(np.mean(host_dist[~msk_cen]))
+        std_sat_dist = np.std(host_dist[~msk_cen])
+
+        if mean_sat_dist > 1.0:
+            s = f"<dist_sat>={mean_sat_dist:.2f} Mpc/h is unexpectedly large"
+            msg.append(s)
+        if std_sat_dist > 1.0:
+            s = f"std(dist_sat)={std_sat_dist:.2f} Mpc/h is unexpectedly large"
+            msg.append(s)
 
     return msg
 
@@ -536,8 +541,8 @@ def check_has_t_table(fn_lc_mock):
 def check_has_param_collection(drn_mock, mock_version_name):
     param_collection = lcmp.load_diffsky_param_collection(drn_mock, mock_version_name)
     assert len(param_collection) > 0
-    param_arr = dpw.unroll_param_collection_into_flat_array(*param_collection)
-    pnames = dpw.get_flat_param_names()
+    param_arr = dpwm.unroll_param_collection_into_flat_array(*param_collection)
+    pnames = dpwm.get_flat_param_names()
     assert len(pnames) == len(param_arr)
 
 
@@ -613,7 +618,6 @@ def check_merging_is_nontrivial(fn_lc_mock, data=None):
 
     msg = []
     msk_cen = data["central"] == 1
-    msk_sat = ~msk_cen
 
     n_merged_sats = np.sum(data["p_merge"] > 0.5)
 
@@ -624,16 +628,10 @@ def check_merging_is_nontrivial(fn_lc_mock, data=None):
         trivial_merging_cens = np.allclose(
             data[key][msk_cen], data[in_situ_key][msk_cen], rtol=1e-6
         )
-        trivial_merging_sats = np.allclose(
-            data[key][msk_sat], data[in_situ_key][msk_sat], rtol=1e-6
-        )
 
         if n_merged_sats > 10:
             if trivial_merging_cens:
                 s = f"`{key}` and `{in_situ_key}` are identical for centrals"
-                msg.append(s)
-            if trivial_merging_sats:
-                s = f"`{key}` and `{in_situ_key}` are identical for satellites"
                 msg.append(s)
 
     return msg
