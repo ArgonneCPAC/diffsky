@@ -227,6 +227,7 @@ def _photline_kern(
         linelum_ms,
         linelum_q,
         linelum_bursty,
+        frac_ssp_errors_mc,
     )
 
     return phot_kern_results, spec_kern_results
@@ -234,5 +235,12 @@ def _photline_kern(
 
 SpecKernResults = namedtuple(
     "SpecKernResults",
-    ("linelum_gal", "dust_ftrans_lines", "linelum_ms", "linelum_q", "linelum_bursty"),
+    (
+        "linelum_gal",
+        "dust_ftrans_lines",
+        "linelum_ms",
+        "linelum_q",
+        "linelum_bursty",
+        "frac_ssp_errors_lines",
+    ),
 )
