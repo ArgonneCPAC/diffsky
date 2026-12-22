@@ -1,22 +1,60 @@
 """
 Inject IA into Diffsky Mock Catalog
 Author: Jiachuan Xu
-This script is a standalone script that injects IA into the Diffsky Mock Catalog ad hoc with native Diffsky format.
+
+This script is a standalone script that injects intrinsic alignment (IA) ad hoc
+into a Diffsky mock catalog in the native Diffsky format, by re-drawing the 3D
+orientation of every galaxy and re-projecting its disk and bulge onto the sky.
+
 IA strategy:
-- resolved central galaxies: align with the host halo shape
-- unresolved central galaxies: random orientation
-- satellite galaxies: radial alignment to the position vector from the central galaxy to the satellite galaxy
+- resolved central galaxies: align with the host halo major axis (eigS3)
+- unresolved central galaxies (e.g. synthetic cores): random orientation
+- satellite galaxies: radial alignment to the position vector from the host halo
+  center (x_host, y_host, z_host) to the satellite
+Alignment strengths are the Dimroth-Watson mu of intrinsic_alignment: 1 = parallel,
+0 = random, -1 = perpendicular.
+
+Conventions:
+- Positions are comoving Mpc in the lightcone frame: observer at the origin, +z to
+  the north celestial pole, +x to RA = 0, Dec = 0. RA/Dec (ra_nfw, dec_nfw) must be
+  consistent with the positions under this mapping.
+- The disk and bulge of a galaxy share the same 3D orientation. Unlike
+  mc_disk_bulge_ellipsoids, no disk-bulge position-angle misalignment is added.
+- psi is measured from West toward North, in [-π/2, π/2); see
+  ellipse_proj_kernels for the conversion to other position-angle and ellipticity
+  conventions.
+- The 3D sizes and axis ratios are unchanged; only orientations and the projected
+  quantities change.
 
 Native Diffsky format: HDF5 file with filename convention
     lc_cores-aaa.b.diffsky_gals.hdf5
-where aaa is the timestep index and b is the lightcone patch index. Redshift decreases as stepnumber increases.
-The HDF5 file strcture is flat table. Example structure is shown below:
+where aaa is the timestep index and b is the lightcone patch index. Redshift
+decreases as stepnumber increases. The HDF5 file structure is a flat table, a
+"data" group with one 1D dataset per column. Lensed catalogs (after
+scripts/LJ_LENSING/lj_lensing_script.py) also hold the sub-groups
+unlensed_magnitudes and unlensed_fluxes inside "data"; they are copied to the
+output unchanged. Example structure is shown below:
     data
       |- stepnum
       |- ra
       |- dec
       |- ...
       |- central
+      |- unlensed_magnitudes  (lensed catalogs only)
+      |    |- lsst_g
+      |    |- ...
+    metadata
+The OpenCosmo format (cores/, synth_cores/, header/) is not supported.
+
+Columns read: central, core_tag (optional), ra_nfw, dec_nfw, x_nfw, y_nfw, z_nfw,
+x_host, y_host, z_host, top_host_infall_fof_halo_eigS{1,2,3}{X,Y,Z},
+r50_disk_3d, r50_bulge_3d, b_over_a_disk, c_over_a_disk, b_over_a_bulge,
+c_over_a_bulge.
+
+Columns overwritten, for both _disk and _bulge: alpha, beta, psi, ellipticity
+(type 0, 1 - beta/alpha, as in the original catalog), r50 (r50_*_2d) and
+mu_inclination. Everything else, including the "metadata" group and the column
+attributes, is copied unchanged.
 """
 
 import jax.numpy as jnp
@@ -37,7 +75,7 @@ def alignment_worker(
     mu_satellite,
     central_mask,
     synthetic_mask,
-    box_size_in_Mpc=jnp.inf,
+    box_size_in_cMpc=jnp.inf,
     envelope=True,
     ellipticity_type=0,
     seed=514,
@@ -55,43 +93,68 @@ def alignment_worker(
         - Exactly at the host center (no radial direction): random orientation
     Galaxies given a random orientation are counted and reported before aligning.
 
-    All the galaxies have both disk and bulge components sharing the same
-    alignment method.
+    All the galaxies have both disk and bulge components sharing the same 3D
+    orientation, so there is no disk-bulge misalignment.
 
     Parameters
     ----------
-    dataset : HDF5 table
-        The dataset containing the galaxy information.
-    mu_central : float or jax.numpy.ndarray
-        The alignment strength mu for central galaxies. If float, the same alignment strength
-        is applied to all central galaxies. If array, it should have the same length as the
-        number of galaxies, and each galaxy has individual alignment strength.
-        Unresolved (synthetic) centrals are set to mu=0 in this function.
-    mu_satellite : float or jax.numpy.ndarray
-        The alignment strength mu for satellite galaxies. If float, the same alignment strength
-        is applied to all satellite galaxies. If array, it should have the same length as the
-        number of galaxies, and each galaxy has individual alignment strength.
-    central_mask : array-like
+    dataset : dict of array_like, shape (N,) each
+        The galaxy catalog, with the columns listed in the module docstring.
+
+    mu_central : float or jax.numpy.ndarray, shape (N,)
+        The alignment strength mu in [-1, 1] for central galaxies (1 = parallel to
+        the halo major axis, 0 = random, -1 = perpendicular). If float, the same
+        alignment strength is applied to all central galaxies. If array, it should
+        have the same length as the number of galaxies, and each galaxy has
+        individual alignment strength. Unresolved (synthetic) centrals are set to
+        mu=0 in this function.
+
+    mu_satellite : float or jax.numpy.ndarray, shape (N,)
+        The alignment strength mu in [-1, 1] for satellite galaxies (1 = parallel
+        to the radial direction, 0 = random, -1 = perpendicular). If float, the
+        same alignment strength is applied to all satellite galaxies. If array, it
+        should have the same length as the number of galaxies, and each galaxy has
+        individual alignment strength.
+
+    central_mask : array-like of bool, shape (N,)
         Boolean mask, 1 = central galaxies, 0 = satellite galaxies.
-    synthetic_mask : array-like
-        Boolean mask, 1 = synthetic galaxies, 0 = resolved galaxies.
-    box_size_in_Mpc : float, optional
-        The size of the simulation box in Mpc. Default is np.inf (no periodic boundary conditions).
+
+    synthetic_mask : array-like of bool, shape (N,)
+        Boolean mask of the centrals without a measured host halo shape, e.g. from
+        get_unresolved_central_mask: 1 = unresolved (e.g. synthetic) central,
+        0 = otherwise. It only affects centrals; satellites are always aligned
+        radially.
+
+    box_size_in_cMpc : float, optional
+        The size of the simulation box in comoving Mpc, for periodic boundary
+        conditions of the satellite radial vectors. Default is inf (no periodic
+        boundary conditions), appropriate for lightcone positions.
+
     envelope : bool, optional
-        Whether to use the envelope method for projection. Default is True.
+        If True (default), project the silhouette of each ellipsoid; if False, its
+        central cross-section. See ellipse_proj_kernels.
+
     ellipticity_type : int, optional
-        The type of ellipticity to use for the projection. Default is 0.
+        Definition of the ellipticity, see ellipse_proj_kernels. Default is 0,
+        ellipticity = 1 - beta/alpha, which matches the original catalog.
+
     seed : int, optional
         Random seed for reproducibility. Default is 514.
+
     Returns
     -------
-    galaxy_axes : dict
-        Dictionary containing the aligned galaxy axes for each galaxy.
     Ellipse2D_disk : mc_disk_bulge_shapes.Ellipse2DParams
         The projected 2D ellipse parameters for the disk component of each galaxy,
-        with its inclination mu_inclination and 3D axis ratios.
+        with its inclination mu_inclination and 3D axis ratios. alpha and beta are
+        in the units of r50_disk_3d (kpc); psi is measured from West toward North.
+
     Ellipse2D_bulge : mc_disk_bulge_shapes.Ellipse2DParams
         The same for the bulge component of each galaxy.
+
+    galaxy_axes : dict
+        Unit vectors of the aligned galaxy axes in the simulation frame, with keys
+        "gal_A" (major), "gal_B" (intermediate) and "gal_C" (minor), each of shape
+        (N, 3).
     """
     key_central, key_satellite = jran.split(jran.PRNGKey(seed))
     # Get the axes in the observed RA/Dec frame for each galaxy, for shape projection.
@@ -135,7 +198,7 @@ def alignment_worker(
     # the satellite strategy) is given a placeholder reference direction: with
     # mu = 0 its value is irrelevant, and it keeps degenerate (zero-length)
     # vectors out of the alignment functions.
-    Lbox = jnp.full(3, box_size_in_Mpc)
+    Lbox = jnp.full(3, box_size_in_cMpc)
     _, r_sat = get_radial_vector(
         dataset["x_host"],
         dataset["y_host"],
@@ -174,7 +237,7 @@ def alignment_worker(
     ]
     mu_central_arr = jnp.where(resolved_central, mu_central, 0.0)
     print("Central alignment ...")
-    central_axes = central_alignment(*halo_axis, mu_central_arr, key_central)
+    central_axes = central_alignment(key_central, *halo_axis, mu_central_arr)
 
     sat_pos = [
         jnp.where(
@@ -185,13 +248,13 @@ def alignment_worker(
     mu_satellite_arr = jnp.where(has_radial_dir, mu_satellite, 0.0)
     print("Satellite alignment ...")
     satellite_axes = satellite_alignment(
+        key_satellite,
         dataset["x_host"],
         dataset["y_host"],
         dataset["z_host"],
         *sat_pos,
         mu_satellite_arr,
-        key_satellite,
-        box_size_in_cMpc=box_size_in_Mpc,
+        box_size_in_cMpc=box_size_in_cMpc,
     )
     # merge the axes of different types into a single array for each axis
     cmask = central_mask[:, None]
@@ -209,7 +272,7 @@ def alignment_worker(
         disk_3D_sizes[:, 2],
         x_prime,
         y_prime,
-        envelop=envelope,
+        envelope=envelope,
         ellipticity_type=ellipticity_type,
     )
 
@@ -222,7 +285,7 @@ def alignment_worker(
         bulge_3D_sizes[:, 2],
         x_prime,
         y_prime,
-        envelop=envelope,
+        envelope=envelope,
         ellipticity_type=ellipticity_type,
     )
 
@@ -252,14 +315,21 @@ def alignment_worker(
 
 def assert_eigS3_is_major_axis(dataset):
     """Check that eigS3 is the host halo's major axis for every galaxy.
+
     The halo shape eigenvectors are scaled by their axis lengths (units of Mpc),
     so the major axis is the one with the largest magnitude. Ties are allowed,
     e.g. unresolved halos whose three eigenvectors are all zero, or synthetic
     cores whose eigenvector components are all set to -1.
+
     Parameters
     ----------
     dataset : dict
         The galaxy catalog, with columns top_host_infall_fof_halo_eigS{1,2,3}{X,Y,Z}.
+
+    Raises
+    ------
+    AssertionError
+        If eigS3 is shorter than eigS1 or eigS2 for any galaxy.
     """
     prefix = "top_host_infall_fof_halo_eig"
     norm_S1, norm_S2, norm_S3 = (
@@ -281,6 +351,7 @@ def assert_eigS3_is_major_axis(dataset):
 def get_unresolved_central_mask(dataset):
     """Central galaxies without a measured host halo shape, which must get a
     random orientation instead of being aligned to their halo.
+
     Synthetic galaxies (mocks made with -synthetic_cores 1, written to
     *.synthetic_halos.hdf5 files) are flagged by diffsky with core_tag = -1, and
     all nine of their top-host eigenvector components are set to the same
@@ -293,14 +364,17 @@ def get_unresolved_central_mask(dataset):
     which has no direction either). Aligning to a placeholder would align every
     such galaxy to the same direction. A zero-length eigS3 has no direction
     either.
+
     Parameters
     ----------
     dataset : dict
         The galaxy catalog, with columns central and
         top_host_infall_fof_halo_eigS{1,2,3}{X,Y,Z}, and optionally core_tag.
+
     Returns
     -------
     unresolved_central_mask : jax.numpy.ndarray of bool, shape (N,)
+        True for centrals without a measured host halo shape
     """
     prefix = "top_host_infall_fof_halo_eig"
     eig = jnp.stack(
@@ -312,34 +386,39 @@ def get_unresolved_central_mask(dataset):
     return (jnp.asarray(dataset["central"]) == 1) & no_shape
 
 
-def central_alignment(gal_axisA_x, gal_axisA_y, gal_axisA_z, mu, key):
+def central_alignment(key, halo_axisA_x, halo_axisA_y, halo_axisA_z, mu):
     """Intrinsic alignment for central galaxies
-    This function is designed to support multiple central galaxy alignment strategies,
-    but currently only implements the "align to halo" strategy.
+
+    This function is designed to support multiple central galaxy alignment
+    strategies, but currently only implements the "align to halo" strategy: the
+    galaxy major axis is aligned to the host halo major axis.
+
     Parameters
     ----------
-    gal_axisA_x, gal_axisA_y, gal_axisA_z : array-like, shape (N,)
-        The x, y, and z components of the host halo's major axis, for every
-        galaxy (not just centrals) -- the caller selects which rows matter.
-    mu : float or array-like, shape (N,)
-        The alignment strength mu for central galaxies. Pass a per-galaxy
-        array with 0.0 for unresolved/synthetic centrals to randomize them.
     key : jax.random.PRNGKey
         Random key for JAX random number generation.
+
+    halo_axisA_x, halo_axisA_y, halo_axisA_z : array-like, shape (N,)
+        The x, y, and z components of the host halo's major axis, for every
+        galaxy (not just centrals) -- the caller selects which rows matter. They
+        need not be unit length.
+
+    mu : float or array-like, shape (N,)
+        The alignment strength mu in [-1, 1] for central galaxies (1 = parallel,
+        0 = random, -1 = perpendicular). Pass a per-galaxy array with 0.0 for
+        unresolved/synthetic centrals to randomize them.
+
     Returns
     -------
-    gal_A : jax.numpy.ndarray
-        The aligned galaxy axis A for central galaxies.
-    gal_B : jax.numpy.ndarray
-        The aligned galaxy axis B for central galaxies.
-    gal_C : jax.numpy.ndarray
-        The aligned galaxy axis C for central galaxies.
+    gal_A, gal_B, gal_C : jax.numpy.ndarray, shape (N, 3) each
+        Unit vectors of the aligned galaxy major, intermediate and minor axes in
+        the simulation frame.
     """
     gal_A, gal_B, gal_C = align_to_halo(
         key,
-        gal_axisA_x,
-        gal_axisA_y,
-        gal_axisA_z,
+        halo_axisA_x,
+        halo_axisA_y,
+        halo_axisA_z,
         mu,
         prim_gal_axis="A",
     )
@@ -347,32 +426,40 @@ def central_alignment(gal_axisA_x, gal_axisA_y, gal_axisA_z, mu, key):
 
 
 def satellite_alignment(
-    halo_x, halo_y, halo_z, x, y, z, mu, key, box_size_in_cMpc=jnp.inf
+    key, halo_x, halo_y, halo_z, x, y, z, mu, box_size_in_cMpc=jnp.inf
 ):
     """Intrinsic alignment for satellite galaxies
-    This function is designed to support multiple satellite galaxy alignment strategies,
-    but currently only implements the "radial alignment" strategy.
+
+    This function is designed to support multiple satellite galaxy alignment
+    strategies, but currently only implements the "radial alignment" strategy: the
+    galaxy major axis is aligned to the direction from the host halo center to the
+    galaxy.
+
     Parameters
     ----------
-    halo_x, halo_y, halo_z : array-like, shape (N,)
-        Host halo center position, for every galaxy (not just satellites) --
-        the caller selects which rows matter.
-    x, y, z : array-like, shape (N,)
-        Galaxy position, for every galaxy.
-    mu : float or array-like, shape (N,)
-        The alignment strength mu for satellite galaxies.
     key : jax.random.PRNGKey
         Random key for JAX random number generation.
+
+    halo_x, halo_y, halo_z : array-like, shape (N,)
+        Host halo center position, in comoving Mpc, for every galaxy (not just
+        satellites) -- the caller selects which rows matter.
+
+    x, y, z : array-like, shape (N,)
+        Galaxy position, in comoving Mpc, for every galaxy.
+
+    mu : float or array-like, shape (N,)
+        The alignment strength mu in [-1, 1] for satellite galaxies (1 = parallel,
+        0 = random, -1 = perpendicular).
+
     box_size_in_cMpc : float, optional
-        The size of the simulation box in comoving Mpc. Default is np.inf
+        The size of the simulation box in comoving Mpc, for periodic boundary
+        conditions. Default is inf (no periodic wrapping, as for lightcones).
+
     Returns
     -------
-    gal_A : jax.numpy.ndarray
-        The aligned galaxy axis A for satellite galaxies.
-    gal_B : jax.numpy.ndarray
-        The aligned galaxy axis B for satellite galaxies.
-    gal_C : jax.numpy.ndarray
-        The aligned galaxy axis C for satellite galaxies.
+    gal_A, gal_B, gal_C : jax.numpy.ndarray, shape (N, 3) each
+        Unit vectors of the aligned galaxy major, intermediate and minor axes in
+        the simulation frame.
     """
     gal_A, gal_B, gal_C = align_radially(
         key,
@@ -390,6 +477,13 @@ def satellite_alignment(
 
 
 def main():
+    """Command-line entry point: inject IA into one native Diffsky HDF5 file
+
+    Usage: python inject_ia_adhoc.py input_file output_file
+               [--mu_central MU] [--mu_satellite MU] [--seed SEED]
+    The output is a copy of the input with the shape columns listed in the module
+    docstring overwritten.
+    """
     import argparse
 
     import h5py
@@ -402,13 +496,13 @@ def main():
         "--mu_central",
         type=float,
         default=0.5,
-        help="Alignment strength for central galaxies",
+        help="Alignment strength in [-1, 1] for central galaxies (1 = parallel)",
     )
     parser.add_argument(
         "--mu_satellite",
         type=float,
         default=0.5,
-        help="Alignment strength for satellite galaxies",
+        help="Alignment strength in [-1, 1] for satellite galaxies (1 = parallel)",
     )
     parser.add_argument(
         "--seed", type=int, default=514, help="Random seed for reproducibility"
@@ -417,15 +511,18 @@ def main():
 
     with h5py.File(args.input_file, "r") as f:
         # "data" is a Group of one 1D Dataset per column, not a single
-        # compound-dtype Dataset, so it can't be read with f["data"][:]
-        dataset = {k: f["data"][k][:] for k in f["data"].keys()}
+        # compound-dtype Dataset, so it can't be read with f["data"][:]. Lensed
+        # catalogs also hold sub-groups in "data" (unlensed_magnitudes,
+        # unlensed_fluxes, written by scripts/LJ_LENSING/lj_lensing_script.py);
+        # they are not read here and are copied to the output unchanged.
+        dataset = {k: v[:] for k, v in f["data"].items() if isinstance(v, h5py.Dataset)}
         central_mask = dataset["central"] == 1
         # centrals without a measured host halo shape (e.g. synthetic cores) are
         # given random orientations rather than aligned to a placeholder axis
         synthetic_mask = get_unresolved_central_mask(dataset)
 
         # Calculate the aligned disk and bulge shapes
-        # axis_disk is for debug and code comparison purpose, not saved.
+        # axes_disk is for debug and code comparison purpose, not saved.
         Ellipse2D_disk, Ellipse2D_bulge, axes_disk = alignment_worker(
             dataset,
             args.mu_central,
@@ -437,7 +534,10 @@ def main():
 
         # overwrite the original dataset with the new shapes
         # involved properties: ("alpha", "beta", "psi", "ellipticity", "r50",
-        # "mu_inclination"); the 3D axis ratios are unchanged
+        # "mu_inclination"); the 3D axis ratios are unchanged.
+        # r50_*_2d = 0.765 * alpha, as in lc_mock.py: for a Gaussian profile, the
+        # 2D (projected) half-light radius is 0.765 times the 3D one; the factor is
+        # applied to the projected semi-major axis alpha.
         dataset["alpha_disk"] = Ellipse2D_disk.alpha
         dataset["beta_disk"] = Ellipse2D_disk.beta
         dataset["psi_disk"] = Ellipse2D_disk.psi
@@ -471,6 +571,10 @@ def main():
 
             grp = f_out.create_group("data")
             grp.attrs.update(f["data"].attrs)
+            # sub-groups of "data" (e.g. unlensed photometry) are unaffected by IA
+            for name, obj in f["data"].items():
+                if isinstance(obj, h5py.Group):
+                    f.copy(obj, grp, name=name)
             for key, val in dataset.items():
                 grp.create_dataset(key, data=np.asarray(val))
                 # keep the per-column "unit"/"description" attributes
