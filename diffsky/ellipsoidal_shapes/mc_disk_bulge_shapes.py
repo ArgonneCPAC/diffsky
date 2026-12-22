@@ -1,4 +1,7 @@
-""""""
+"""Monte Carlo realization of disk and bulge 3D shapes and their projected 2D ellipses
+
+See ellipse_proj_kernels for the coordinate frames and the psi convention.
+"""
 
 from collections import namedtuple
 
@@ -25,6 +28,15 @@ Ellipse2DParams = namedtuple(
         "c_over_a",
     ),
 )
+Ellipse2DParams.__doc__ = """Projected 2D ellipse of a disk or bulge, plus its 3D shape
+
+The first nine fields are those of ellipse_proj_kernels.Ellipse2DParams. The
+additional fields, arrays of shape (n, ), are:
+
+mu_inclination : |cos(i)|, where i is the angle between the LoS and the disk
+    normal (minor axis) for disks, or the bulge major axis for bulges
+b_over_a, c_over_a : 3D axis ratios
+"""
 
 
 def mc_disk_bulge_ellipsoids(
@@ -35,31 +47,57 @@ def mc_disk_bulge_ellipsoids(
     pos_y,
     pos_z,
     psi_noise_deg=20.0,
-    envelop=True,
+    envelope=True,
     ellipticity_type=0,
     disk_params=disk_shapes.DEFAULT_DISK_PARAMS,
     bulge_params=bulge_shapes.DEFAULT_BULGE_PARAMS,
 ):
     """Monte Carlo realization of disk/bulge axis ratios and orientations
 
-    Note: When we describe the line-of-sight direction with (mu, phi), the coordinate system of the u-v plane
-    perpendicular to the LoS is free up to a rotation about the LoS direction. The new implementation of shape
-    projection requires a new degree-of-freedom (omega) to fix this arbitrariness, making the u-axis of the
-    projected u-v plane aligned with the west direction in the sky (decreasing RA), and v-axis aligned with
-    the north direction in the sky.
+    Each galaxy gets random 3D axis ratios for its disk and its bulge, and one
+    uniformly random 3D orientation shared by both components (no intrinsic
+    alignment). Both are projected onto the sky plane of an observer at the origin,
+    with u = West and v = North (see ellipse_proj_kernels). The bulge position angle
+    is then perturbed by a Gaussian disk-bulge misalignment.
 
-    Therefore, the coordinates of the galaxy are required to properly project the galaxy shape onto
-    the west-north plane. We assume the standard mapping between RA/Dec and the comoving x/y/z coordinates
-    in the simulation frame:
-        (x, y, z) = (cos δ * cos α, cos δ * sin α, sin δ) * chi,
-    where δ is declination and α is right ascension, chi is the looking back comoving distance. This means that
-    the +x direction is where RA = 0 and Dec = 0, and +z direction is the north celestial pole.
+    Parameters
+    ----------
+    ran_key : jax.random.PRNGKey
+        Random key
 
-    Under the special case of no intrinsic alignment, the (mu, phi, omega) expressed in the body frame are
-    uniformly random. The rigorous projection can be skipped under this scenario. However, we still follow the
-    full projection in the current implementation, and leave the IA implementation for future.
+    r50_disk, r50_bulge : arrays, shape (n, )
+        3D semi-major axes of the disk and bulge ellipsoids, in kpc (any length unit
+        works; the output sizes share it)
 
-    Note: omega does not change the projected 2D ellipticity, it only changes the position angle of the 2D ellipse.
+    pos_x, pos_y, pos_z : arrays, shape (n, )
+        Galaxy positions relative to the observer, in comoving Mpc. The simulation
+        frame is assumed to follow the standard mapping
+            (x, y, z) = (cos δ cos α, cos δ sin α, sin δ) * chi,
+        where α is the right ascension, δ the declination and chi the comoving
+        distance: +x points to RA = 0, Dec = 0 and +z to the north celestial pole.
+
+    psi_noise_deg : float, optional
+        Standard deviation of the Gaussian misalignment added to the bulge position
+        angle, in degrees. Default is 20.
+
+    envelope : bool, optional
+        If True (default), project the silhouette of the ellipsoid; if False, its
+        central cross-section. See ellipse_proj_kernels.
+
+    ellipticity_type : int, optional
+        Definition of the returned ellipticity, see ellipse_proj_kernels. Default
+        is 0, ellipticity = 1 - beta/alpha.
+
+    disk_params, bulge_params : namedtuples, optional
+        Parameters of the disk and bulge axis-ratio distributions
+
+    Returns
+    -------
+    disk_ellipse, bulge_ellipse : Ellipse2DParams
+        Projected ellipses of the disk and bulge, arrays of shape (n, ). alpha and
+        beta are in the units of r50; psi is measured from West toward North, in
+        [-π/2, π/2). For the bulge, psi, e_alpha, e_beta and A/B/C all include
+        the disk-bulge misalignment.
     """
     n = r50_disk.size
 
@@ -72,24 +110,16 @@ def mc_disk_bulge_ellipsoids(
         bulge_shape_key, n, bulge_params=bulge_params
     )
 
-    """
-    The projection works in the following way:
-    We first define the direction of the 3D galaxy ellipsoid eigenaxes A, B, C in the simulation frame. This
-    could be a uniform random orientation when no intrinsic alignment is modeled, or non-uniform random
-    orientation with a preferential direction when intrinsic alignment is modeled.
-    Then, based on the coordinates of the galaxy, we define the west-north-LoS coordinate system in the simulation
-    frame. The west-north-LoS axes are then transformed into the ellipsoid body frame, and projected onto the
-    west-north plane. The new omega degree-of-freedom is introduced here, in addition to the other two dofs,
-    to define a ZXZ Euler rotation such that the body frame is rotated to the west-north-LoS frame. Then,
-    the 3D ellipsoid projection can be done with the three angles.
-
-    Whitout intrinsic alignment, the (mu, phi, omega) expressed in the body frame are uniformly random. In
-    this special case, the rigorous projection can be skipped by just drawing random (mu, phi, omega) and
-    project onto the simulation x-y frame. However, when intrinsic alignment is modeled, the (mu, phi, omega)
-    expressed in the body frame are no longer uniformly random, and the rigorous projection is required.
-    """
-    # Draw random 3D orthonormal vectors A, B, C in the simulation frame
-    # to be replaced by A, B, C = central_alignment/satellite_alignment in future
+    # The projection works in the following way: we define the directions of the
+    # 3D galaxy ellipsoid axes A, B, C in the simulation frame -- uniformly random
+    # here, or with a preferred direction when intrinsic alignment is modeled (see
+    # diffsky.experimental.ad_hoc_alignment). From the galaxy position we build the
+    # West-North-LoS frame in the simulation frame, and project the ellipsoid onto
+    # the West-North plane with compute_ellipse2d_in_sim_frame. With no intrinsic
+    # alignment the orientation relative to the LoS is uniformly random, so drawing
+    # random Euler angles in the body frame would give the same distribution of
+    # ellipticities; the full projection is kept so that the position angles are
+    # defined on the sky, and so that alignment models can replace A, B, C.
     A, B, C = epk.mc_orthonormal_vectors(los_key, n)
 
     # Build the West-North-LoS coordinate system in the simulation frame
@@ -113,7 +143,7 @@ def mc_disk_bulge_ellipsoids(
         c_disk,
         obs_x,
         obs_y,
-        envelop=envelop,
+        envelope=envelope,
         ellipticity_type=ellipticity_type,
     )
 
@@ -126,7 +156,7 @@ def mc_disk_bulge_ellipsoids(
         c_bulge,
         obs_x,
         obs_y,
-        envelop=envelop,
+        envelope=envelope,
         ellipticity_type=ellipticity_type,
     )
 
@@ -139,10 +169,19 @@ def mc_disk_bulge_ellipsoids(
     new_bulge_e_alpha, new_bulge_e_beta = epk._get_xy_coords_of_projected_semi_axes(
         new_bulge_psi
     )
+    # rotate the quadratic-form coefficients too, so they describe the same ellipse
+    new_bulge_A_coeff, new_bulge_B_coeff, new_bulge_C_coeff = (
+        epk._quadratic_coeffs_from_axes(
+            bulge_ellipse.alpha, bulge_ellipse.beta, new_bulge_psi
+        )
+    )
     bulge_ellipse = bulge_ellipse._replace(
         psi=new_bulge_psi,
         e_alpha=new_bulge_e_alpha,
         e_beta=new_bulge_e_beta,
+        A=new_bulge_A_coeff,
+        B=new_bulge_B_coeff,
+        C=new_bulge_C_coeff,
     )
 
     # Inclination angles, as μ = cos(i): for the disk, the angle between its
