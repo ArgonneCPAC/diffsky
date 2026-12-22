@@ -191,6 +191,81 @@ def test_erfi_real_matches_scipy():
     assert np.all(np.diff(y) > 0)
 
 
+def test_dawsn_copy_matches_scipy():
+    """The copy of jax's dawsn agrees with scipy across all three approximation
+    regions and their boundaries (3.25, 6.25), is odd, and handles 0, integer
+    inputs and very large |x|"""
+    from scipy.special import dawsn as scipy_dawsn
+
+    x = np.concatenate(
+        [
+            np.linspace(-60.0, 60.0, 120_001),
+            [3.25, np.nextafter(3.25, 0), 6.25, np.nextafter(6.25, 0), 1e10, 1e300],
+        ]
+    )
+    y = np.asarray(ia._dawsn_copy(jnp.asarray(x)))
+    assert y.dtype == np.float64
+    assert np.all(np.isfinite(y))
+    assert np.allclose(y, scipy_dawsn(x), rtol=1e-14, atol=0)
+    assert np.array_equal(np.asarray(ia._dawsn_copy(jnp.asarray(-x))), -y)
+    assert ia._dawsn_copy(0.0) == 0.0
+    assert np.allclose(ia._dawsn_copy(jnp.arange(4)), scipy_dawsn(np.arange(4.0)))
+    with pytest.raises(ValueError, match="complex"):
+        ia._dawsn_copy(jnp.ones(2, dtype=jnp.complex64))
+
+
+def test_dawsn_copy_gradient_and_dtypes():
+    """The custom derivative is dF/dx = 1 - 2 x F, it works under jit and vmap,
+    and float32/float16 inputs keep their dtype"""
+    from scipy.special import dawsn as scipy_dawsn
+
+    x = jnp.linspace(-10.0, 10.0, 2001)
+    grad = jax.jit(jax.vmap(jax.grad(ia._dawsn_copy)))(x)
+    expected = 1.0 - 2.0 * np.asarray(x) * scipy_dawsn(np.asarray(x))
+    assert np.allclose(grad, expected, rtol=1e-12, atol=1e-14)
+    for dtype, rtol in ((jnp.float32, 1e-6), (jnp.float16, 1e-3)):
+        x_low = x.astype(dtype)
+        y = ia._dawsn_copy(x_low)
+        assert y.dtype == dtype
+        # compare at the rounded inputs, which differ from x by up to 1e-3 in float16
+        ref = scipy_dawsn(np.asarray(x_low, dtype=float))
+        assert np.allclose(np.asarray(y, dtype=float), ref, rtol=rtol, atol=rtol)
+
+
+def test_dawsn_copy_agrees_with_jax_dawsn():
+    """When jax provides dawsn (jax >= 0.10.2), the copy reproduces it"""
+    jax_dawsn = pytest.importorskip("jax.scipy.special").__dict__.get("dawsn")
+    if jax_dawsn is None:
+        pytest.skip("this jax version has no jax.scipy.special.dawsn")
+    x = jnp.linspace(-60.0, 60.0, 120_001)
+    assert np.allclose(ia._dawsn_copy(x), jax_dawsn(x), rtol=1e-15, atol=0)
+    assert ia.dawsn is jax_dawsn
+
+
+def test_dawsn_falls_back_to_the_copy_without_jax_dawsn(monkeypatch):
+    """With an old jax that has no dawsn, the module imports and uses the copy"""
+    import importlib
+
+    import jax.scipy.special as jss
+
+    monkeypatch.delattr(jss, "dawsn", raising=False)
+    try:
+        importlib.reload(ia)
+        assert ia.dawsn is ia._dawsn_copy
+        x = jnp.linspace(0.0, 8.0, 101)
+        assert np.allclose(ia._erfi_real(x), _scipy_erfi(x), rtol=1e-12)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(ia)
+
+
+def _scipy_erfi(x):
+    """scipy's erfi, as a reference"""
+    from scipy.special import erfi
+
+    return erfi(np.asarray(x))
+
+
 @pytest.mark.parametrize(
     "kappa",
     [
