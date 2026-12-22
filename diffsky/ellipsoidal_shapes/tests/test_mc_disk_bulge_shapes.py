@@ -3,6 +3,7 @@
 import numpy as np
 from jax import random as jran
 
+from .. import ellipse_proj_kernels as epk
 from .. import mc_disk_bulge_shapes as mcdbs
 
 
@@ -24,7 +25,7 @@ def test_mc_disk_bulge_ellipsoids():
         pos_x,
         pos_y,
         pos_z,
-        envelop=True,
+        envelope=True,
         ellipticity_type=0,
     )
 
@@ -53,3 +54,16 @@ def test_mc_disk_bulge_ellipsoids():
         ecdf = np.arange(1, n + 1) / n
         ks_distance = max(np.max(ecdf - mu), np.max(mu - (ecdf - 1 / n)))
         assert ks_distance < np.sqrt(-np.log(1e-3 / 2 / 2) / 2) / np.sqrt(n)
+
+        # the quadratic-form coefficients describe the returned (alpha, beta, psi),
+        # including the disk-bulge misalignment added to the bulge psi
+        elongated = np.asarray(ellipse.beta / ellipse.alpha) < 0.99
+        psi_from_coeffs = np.asarray(
+            epk._calculate_ellipse2d_psi(ellipse.A, ellipse.B, ellipse.C)
+        )
+        dpsi = (psi_from_coeffs - np.asarray(ellipse.psi) + np.pi / 2) % np.pi
+        dpsi = dpsi - np.pi / 2
+        assert np.all(np.abs(dpsi[elongated]) < 1e-4)
+        alpha, beta = epk._calculate_ellipse2d_axes(ellipse.A, ellipse.B, ellipse.C)
+        assert np.allclose(alpha, ellipse.alpha, rtol=1e-4)
+        assert np.allclose(beta, ellipse.beta, rtol=1e-4)
