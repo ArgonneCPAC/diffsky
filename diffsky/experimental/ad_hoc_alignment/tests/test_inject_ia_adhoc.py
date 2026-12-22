@@ -206,14 +206,14 @@ def test_central_and_satellite_alignment_wrap_the_alignment_functions():
     mu = np.linspace(-0.9, 0.9, 5_000)
     eig3 = [data[f"{EIG}S3{c}"] for c in "XYZ"]
     for u, v in zip(
-        inj.central_alignment(*eig3, mu, key), ia.align_to_halo(key, *eig3, mu)
+        inj.central_alignment(key, *eig3, mu), ia.align_to_halo(key, *eig3, mu)
     ):
         assert np.array_equal(u, v)
 
     hxyz = [data[f"{c}_host"] for c in "xyz"]
     gxyz = [data[f"{c}_nfw"] for c in "xyz"]
     for box in (np.inf, 250.0):
-        got = inj.satellite_alignment(*hxyz, *gxyz, 0.5, key, box_size_in_cMpc=box)
+        got = inj.satellite_alignment(key, *hxyz, *gxyz, 0.5, box_size_in_cMpc=box)
         expected = ia.align_radially(key, *hxyz, *gxyz, 0.5, np.full(3, box))
         for u, v in zip(got, expected):
             assert np.array_equal(u, v)
@@ -388,6 +388,34 @@ def test_main_writes_a_complete_catalog(tmp_path, monkeypatch):
     ):
         assert np.array_equal(f1["data/psi_disk"][:], f2["data/psi_disk"][:])
         assert not np.allclose(f1["data/psi_disk"][:], f3["data/psi_disk"][:])
+
+
+def test_main_copies_subgroups_of_lensed_catalogs(tmp_path, monkeypatch):
+    """Lensed catalogs hold sub-groups (unlensed_magnitudes, unlensed_fluxes)
+    inside "data"; main reads around them and copies them unchanged"""
+    n = 1_000
+    data, _, _ = _make_catalog(n)
+    fn_in, fn_out = tmp_path / "in.hdf5", tmp_path / "out.hdf5"
+    _write_catalog(fn_in, data)
+    subgroups = (("unlensed_magnitudes", "lsst_i"), ("unlensed_fluxes", "O_II_3726"))
+    rng = np.random.default_rng(3)
+    with h5py.File(fn_in, "a") as f:
+        for grp_name, col in subgroups:
+            sub = f["data"].create_group(grp_name)
+            sub.attrs["note"] = "before lensing"
+            sub.create_dataset(col, data=rng.normal(size=n))
+            sub[col].attrs["unit"] = "mag"
+    _run_main(monkeypatch, fn_in, fn_out)
+
+    with h5py.File(fn_in, "r") as fi, h5py.File(fn_out, "r") as fo:
+        assert set(fo["data"].keys()) == set(fi["data"].keys())
+        for grp_name, col in subgroups:
+            sub_in, sub_out = fi["data"][grp_name], fo["data"][grp_name]
+            assert isinstance(sub_out, h5py.Group)
+            assert dict(sub_out.attrs) == dict(sub_in.attrs)
+            assert np.array_equal(sub_out[col][:], sub_in[col][:])
+            assert dict(sub_out[col].attrs) == dict(sub_in[col].attrs)
+        assert not np.array_equal(fo["data/psi_disk"][:], fi["data/psi_disk"][:])
 
 
 def test_main_refuses_a_catalog_whose_eigS3_is_not_the_major_axis(
