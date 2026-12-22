@@ -151,6 +151,28 @@ def test_calculate_ellipse2d_psi_respect_mathematical_bounds():
     assert np.allclose(psi, ellipse2d.psi)
 
 
+def test_quadratic_coeffs_from_axes_inverts_axes_and_psi():
+    """_quadratic_coeffs_from_axes rebuilds the coefficients of a projected
+    ellipse from its (alpha, beta, psi), and round-trips back to them"""
+    ran_key = jran.key(1)
+    a, b, c, mu, phi, omega = generate_test_ellipse_params(ran_key, 10_000)
+    ellipse2d = eproj.compute_ellipse2d(a, b, c, mu, phi, omega)
+    coeffs = eproj._quadratic_coeffs_from_axes(
+        ellipse2d.alpha, ellipse2d.beta, ellipse2d.psi
+    )
+    for got, expected in zip(coeffs, (ellipse2d.A, ellipse2d.B, ellipse2d.C)):
+        assert np.allclose(got, expected, rtol=1e-4, atol=1e-6 * np.max(expected))
+    alpha, beta = eproj._calculate_ellipse2d_axes(*coeffs)
+    assert np.allclose(alpha, ellipse2d.alpha, rtol=1e-4)
+    assert np.allclose(beta, ellipse2d.beta, rtol=1e-4)
+    # compare axial angles modulo pi; skip nearly round ellipses, whose psi is
+    # ill-defined
+    elongated = np.asarray(ellipse2d.beta / ellipse2d.alpha) < 0.99
+    dpsi = np.asarray(eproj._calculate_ellipse2d_psi(*coeffs) - ellipse2d.psi)
+    dpsi = (dpsi + np.pi / 2) % np.pi - np.pi / 2
+    assert np.all(np.abs(dpsi[elongated]) < 1e-4)
+
+
 def test_projected_ellipse_axis_vectors_respect_mathematical_bounds():
     """Enforce ellipse axis vectors respect mathematical bounds"""
     ran_key = jran.key(0)
@@ -258,18 +280,18 @@ def _azimuth_about(vecs, axes):
     return np.arctan2(np.sum(vecs * e2, axis=-1), np.sum(vecs * e1, axis=-1))
 
 
-def _independent_projection(A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelop=True):
+def _independent_projection(A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelope=True):
     """Project the ellipsoid with plain numpy linear algebra, independently of eproj
 
-    envelop=True: the silhouette is the marginal of the covariance R diag(a²,b²,c²) Rᵀ
+    envelope=True: the silhouette is the marginal of the covariance R diag(a²,b²,c²) Rᵀ
     on the observed plane, so its semi-axes² are the eigenvalues of Pᵀ Σ P.
-    envelop=False: the z=0 cross-section is the restriction of the shape matrix
+    envelope=False: the z=0 cross-section is the restriction of the shape matrix
     M = R diag(1/a²,1/b²,1/c²) Rᵀ to the observed plane, Q = Pᵀ M P.
     Returns alpha, beta, psi, and the uv quadratic form Q (Au² + Buv + Cv² = 1).
     """
     R = np.stack([A_v, B_v, C_v], axis=-1)  # columns are the body axes
     P = np.stack([obs_x, obs_y], axis=-1)  # columns are the observed u, v axes
-    if envelop:
+    if envelope:
         sig = np.stack([a**2, b**2, c**2], axis=-1)
         Sigma = np.einsum("nij,nj,nkj->nik", R, sig, R)
         S2 = np.einsum("nji,njk,nkl->nil", P, Sigma, P)
@@ -380,7 +402,7 @@ def test_random_perpendicular_directions_are_uniform_around_input():
         if axis is not None:  # cluster the inputs tightly around a coordinate axis
             v = axis + 0.05 * v
         v = scale * v
-        p = np.asarray(eproj.random_perpendicular_directions(v, ran_key))
+        p = np.asarray(eproj.random_perpendicular_directions(ran_key, v))
         vhat = v / np.linalg.norm(v, axis=-1, keepdims=True)
         assert np.all(np.isfinite(p))
         assert np.allclose(np.linalg.norm(p, axis=-1), 1.0, atol=1e-12)
@@ -402,7 +424,7 @@ def test_random_perpendicular_directions_corner_cases():
             [0.9, 0.1, 0],
         ]
     )
-    p = np.asarray(eproj.random_perpendicular_directions(axes, ran_key))
+    p = np.asarray(eproj.random_perpendicular_directions(ran_key, axes))
     assert np.allclose(np.linalg.norm(p, axis=-1), 1.0, atol=1e-12)
     assert np.allclose(
         np.sum(p * axes / np.linalg.norm(axes, axis=-1, keepdims=True), axis=-1),
@@ -411,13 +433,13 @@ def test_random_perpendicular_directions_corner_cases():
     )
 
     p1 = np.asarray(
-        eproj.random_perpendicular_directions(np.array([0.0, 0.0, 2.0]), ran_key)
+        eproj.random_perpendicular_directions(ran_key, np.array([0.0, 0.0, 2.0]))
     )
     assert p1.shape == (1, 3)
     assert np.isclose(p1[0, 2], 0.0, atol=1e-12)
 
     # no perpendicular direction exists for the zero vector: zeros, not nan
-    p0 = np.asarray(eproj.random_perpendicular_directions(np.zeros((4, 3)), ran_key))
+    p0 = np.asarray(eproj.random_perpendicular_directions(ran_key, np.zeros((4, 3))))
     assert np.all(p0 == 0.0)
 
 
@@ -452,14 +474,14 @@ def test_compute_ellipse2d_in_sim_frame_matches_independent_projection():
     (A_v, B_v, C_v), (a, b, c), (obs_x, obs_y) = _random_ellipsoids_and_frames(
         jran.key(0), n
     )
-    for envelop in (True, False):
+    for envelope in (True, False):
         e2d = eproj.compute_ellipse2d_in_sim_frame(
-            A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelop=envelop
+            A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelope=envelope
         )
         for p, pname in zip(e2d, e2d._fields):
             assert np.all(np.isfinite(p)), pname
         alpha, beta, psi, Q = _independent_projection(
-            A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelop=envelop
+            A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelope=envelope
         )
         assert np.allclose(e2d.alpha, alpha, rtol=1e-8)
         assert np.allclose(e2d.beta, beta, rtol=1e-8)
@@ -727,17 +749,17 @@ def test_compute_ellipse2d_in_sim_frame_gradients_near_alignment():
 
 
 def test_silhouette_encloses_cross_section():
-    """The silhouette (envelop=True) contains the central cross-section
-    (envelop=False), so both of its semi-axes are at least as long"""
+    """The silhouette (envelope=True) contains the central cross-section
+    (envelope=False), so both of its semi-axes are at least as long"""
     n = 20_000
     (A_v, B_v, C_v), (a, b, c), (obs_x, obs_y) = _random_ellipsoids_and_frames(
         jran.key(0), n
     )
     env = eproj.compute_ellipse2d_in_sim_frame(
-        A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelop=True
+        A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelope=True
     )
     cut = eproj.compute_ellipse2d_in_sim_frame(
-        A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelop=False
+        A_v, B_v, C_v, a, b, c, obs_x, obs_y, envelope=False
     )
     assert np.all(env.alpha >= cut.alpha * (1 - 1e-12))
     assert np.all(env.beta >= cut.beta * (1 - 1e-12))
@@ -947,7 +969,7 @@ def test_random_projections_of_spheroids_match_analytic_distributions():
         _check(oblate, _oblate_q_cdf(gamma), ("oblate", gamma))
 
         cut = eproj.compute_ellipse2d_in_sim_frame(
-            *body, one, one, g, obs_x, obs_y, envelop=False
+            *body, one, one, g, obs_x, obs_y, envelope=False
         )
         assert np.allclose(cut.alpha, 1.0, rtol=1e-7)
         _check(cut, _prolate_q_cdf(gamma), ("oblate cross-section", gamma))
