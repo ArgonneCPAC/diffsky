@@ -1,4 +1,7 @@
-""""""
+"""Monte Carlo realization of disk and bulge 3D shapes and their projected 2D ellipses
+
+See ellipse_proj_kernels for the coordinate frames and the psi convention.
+"""
 
 from collections import namedtuple
 
@@ -25,6 +28,15 @@ Ellipse2DParams = namedtuple(
         "c_over_a",
     ),
 )
+Ellipse2DParams.__doc__ = """Projected 2D ellipse of a disk or bulge, plus its 3D shape
+
+The first nine fields are those of ellipse_proj_kernels.Ellipse2DParams. The
+additional fields, arrays of shape (n, ), are:
+
+mu_inclination : |cos(i)|, where i is the angle between the LoS and the disk
+    normal (minor axis) for disks, or the bulge major axis for bulges
+b_over_a, c_over_a : 3D axis ratios
+"""
 
 
 def mc_disk_bulge_ellipsoids(
@@ -35,31 +47,57 @@ def mc_disk_bulge_ellipsoids(
     pos_y,
     pos_z,
     psi_noise_deg=20.0,
-    envelop=True,
+    envelope=True,
     ellipticity_type=0,
     disk_params=disk_shapes.DEFAULT_DISK_PARAMS,
     bulge_params=bulge_shapes.DEFAULT_BULGE_PARAMS,
 ):
     """Monte Carlo realization of disk/bulge axis ratios and orientations
 
-    Note: When we describe the line-of-sight direction with (mu, phi), the coordinate system of the u-v plane
-    perpendicular to the LoS is free up to a rotation about the LoS direction. The new implementation of shape
-    projection requires a new degree-of-freedom (omega) to fix this arbitrariness, making the u-axis of the
-    projected u-v plane aligned with the west direction in the sky (decreasing RA), and v-axis aligned with
-    the north direction in the sky.
+    Each galaxy gets random 3D axis ratios for its disk and its bulge, and one
+    uniformly random 3D orientation shared by both components (no intrinsic
+    alignment). Both are projected onto the sky plane of an observer at the origin,
+    with u = West and v = North (see ellipse_proj_kernels). The bulge position angle
+    is then perturbed by a Gaussian disk-bulge misalignment.
 
-    Therefore, the coordinates of the galaxy are required to properly project the galaxy shape onto
-    the west-north plane. We assume the standard mapping between RA/Dec and the comoving x/y/z coordinates
-    in the simulation frame:
-        (x, y, z) = (-cos δ * cos α, -cos δ * sin α, sin δ) * chi,
-    where δ is declination and α is right ascension, chi is the looking back comoving distance. This means that
-    the -x direction is where RA = 0 and Dec = 0, and +z direction is the north celestial pole.
+    Parameters
+    ----------
+    ran_key : jax.random.PRNGKey
+        Random key
 
-    Under the special case of no intrinsic alignment, the (mu, phi, omega) expressed in the body frame are
-    uniformly random. The rigorous projection can be skipped under this scenario. However, we still follow the
-    full projection in the current implementation, and leave the IA implementation for future.
+    r50_disk, r50_bulge : arrays, shape (n, )
+        3D semi-major axes of the disk and bulge ellipsoids, in kpc (any length unit
+        works; the output sizes share it)
 
-    Note: omega does not change the projected 2D ellipticity, it only changes the position angle of the 2D ellipse.
+    pos_x, pos_y, pos_z : arrays, shape (n, )
+        Galaxy positions relative to the observer, in comoving Mpc. The simulation
+        frame is assumed to follow the standard mapping
+            (x, y, z) = (cos δ cos α, cos δ sin α, sin δ) * chi,
+        where α is the right ascension, δ the declination and chi the comoving
+        distance: +x points to RA = 0, Dec = 0 and +z to the north celestial pole.
+
+    psi_noise_deg : float, optional
+        Standard deviation of the Gaussian misalignment added to the bulge position
+        angle, in degrees. Default is 20.
+
+    envelope : bool, optional
+        If True (default), project the silhouette of the ellipsoid; if False, its
+        central cross-section. See ellipse_proj_kernels.
+
+    ellipticity_type : int, optional
+        Definition of the returned ellipticity, see ellipse_proj_kernels. Default
+        is 0, ellipticity = 1 - beta/alpha.
+
+    disk_params, bulge_params : namedtuples, optional
+        Parameters of the disk and bulge axis-ratio distributions
+
+    Returns
+    -------
+    disk_ellipse, bulge_ellipse : Ellipse2DParams
+        Projected ellipses of the disk and bulge, arrays of shape (n, ). alpha and
+        beta are in the units of r50; psi is measured from West toward North, in
+        [-π/2, π/2). For the bulge, psi, e_alpha, e_beta and A/B/C all include
+        the disk-bulge misalignment.
     """
     n = r50_disk.size
 
@@ -72,169 +110,97 @@ def mc_disk_bulge_ellipsoids(
         bulge_shape_key, n, bulge_params=bulge_params
     )
 
-    """
-    The projection works in the following way:
-    We first define the direction of the 3D galaxy ellipsoid eigenaxes A, B, C in the simulation frame. This
-    could be a uniform random orientation when no intrinsic alignment is modeled, or non-uniform random
-    orientation with a preferential direction when intrinsic alignment is modeled.
-    Then, based on the coordinates of the galaxy, we define the west-north-LoS coordinate system in the simulation
-    frame. The west-north-LoS axes are then transformed into the ellipsoid body frame, and projected onto the
-    west-north plane. The new omega degree-of-freedom is introduced here, in addition to the other two dofs,
-    to define a ZXZ Euler rotation such that the body frame is rotated to the west-north-LoS frame. Then,
-    the 3D ellipsoid projection can be done with the three angles.
-
-    Whitout intrinsic alignment, the (mu, phi, omega) expressed in the body frame are uniformly random. In
-    this special case, the rigorous projection can be skipped by just drawing random (mu, phi, omega) and
-    project onto the simulation x-y frame. However, when intrinsic alignment is modeled, the (mu, phi, omega)
-    expressed in the body frame are no longer uniformly random, and the rigorous projection is required.
-    """
-    # (mu_ran, phi_ran, omega_ran) defines the 3D galaxy ellipsoid eigenaxes A, B, C in the simulation frame.
-    # The ellipsoid body frame x'-y'-z' is defined such that A=x', B=y', C=z'
-    # mu = cos(theta) where theta is the polar angle of C
-    # phi is the azimuthal angle of C
-    # omega is the angle between A and the pivot axis (z x z')
-    # Without intrinsic alignment, the (mu, phi, omega) are drawn from uniform random distribution.
-    mu_ran, phi_ran, omega_ran = epk.mc_mu_phi_omega(n, los_key)
-
-    # Build the 3D vectors of A, B, and C in the simulation frame
-    R = epk._get_eulerxzx_matrix_from_angles(
-        phi_ran + jnp.pi / 2.0, jnp.arccos(mu_ran), omega_ran
-    )
-    A, B, C = R[:, :, 0], R[:, :, 1], R[:, :, 2]
+    # The projection works in the following way: we define the directions of the
+    # 3D galaxy ellipsoid axes A, B, C in the simulation frame -- uniformly random
+    # here, or with a preferred direction when intrinsic alignment is modeled (see
+    # diffsky.experimental.ad_hoc_alignment). From the galaxy position we build the
+    # West-North-LoS frame in the simulation frame, and project the ellipsoid onto
+    # the West-North plane with compute_ellipse2d_in_sim_frame. With no intrinsic
+    # alignment the orientation relative to the LoS is uniformly random, so drawing
+    # random Euler angles in the body frame would give the same distribution of
+    # ellipticities; the full projection is kept so that the position angles are
+    # defined on the sky, and so that alignment models can replace A, B, C.
+    A, B, C = epk.mc_orthonormal_vectors(los_key, n)
 
     # Build the West-North-LoS coordinate system in the simulation frame
-    NCP = jnp.array([0, 0, 1])
-    obs_z = jnp.stack([pos_x, pos_y, pos_z], axis=-1)
-    obs_z = (
-        -1 * obs_z / jnp.linalg.norm(obs_z, axis=-1, keepdims=True)
-    )  # LoS points to the observer
+    obs_x, obs_y, obs_z = epk.observer_frame_axes_from_pos_3D(pos_x, pos_y, pos_z)
 
-    # obs_x = NCP x obs_z vanishes exactly at the celestial poles (obs_z || NCP), where
-    # west/east is undefined anyway; fall back to a fixed default there. The vector fed
-    # to jnp.linalg.norm is swapped in *before* the norm is taken (not the norm's output
-    # afterward), so norm() is never evaluated at the zero vector -- its gradient (v/|v|)
-    # would be a 0/0 NaN there, and jnp.where can't rescue a NaN already computed on the
-    # discarded branch. This keeps the whole thing jit-safe with well-defined gradients.
-    obs_x_raw = jnp.cross(NCP, obs_z)
-    at_pole = jnp.linalg.norm(obs_x_raw, axis=-1, keepdims=True) < 1e-10
-    obs_x_default = jnp.array([1.0, 0.0, 0.0])
-    obs_x_safe = jnp.where(at_pole, obs_x_default, obs_x_raw)
-    obs_x = obs_x_safe / jnp.linalg.norm(obs_x_safe, axis=-1, keepdims=True)
-
-    obs_y = jnp.cross(obs_z, obs_x)
-
-    # Transform the West-North-LoS coordinate system into the ellipsoid body frame
-    u = epk._transform_axes_to_frame(obs_x, A, B, C)
-    v = epk._transform_axes_to_frame(obs_y, A, B, C)
-
-    # Get the projection angles in the ellipsoid body frame,
-    # which are the Euler angles of the ZXZ rotation from the body frame
-    # to the west-north-los frame
-    z1, x2, z3 = epk._get_eulerzxz_angle_from_basis(u, v)
-    mu_proj = jnp.cos(x2)
-    phi_proj = z1 - jnp.pi / 2.0
-    omega_proj = z3
-
+    # Use encapsulated function to compute the Ellipse2DParams
     a_disk = r50_disk
     b_disk = disk_axis_ratios.b_over_a * a_disk
     c_disk = disk_axis_ratios.c_over_a * a_disk
-
-    A_disk, B_disk, C_disk = epk._compute_2d_ellipse_params(
-        a_disk,
-        b_disk,
-        c_disk,
-        mu_proj,
-        phi_proj,
-        omega_proj,
-        envelop=envelop,
-    )
-    alpha_disk, beta_disk = epk._calculate_ellipse2d_axes(A_disk, B_disk, C_disk)
-    q_disk = beta_disk / alpha_disk
-    if ellipticity_type == 0:
-        ellipticity_disk = 1.0 - q_disk
-    elif ellipticity_type == 1:
-        ellipticity_disk = (1.0 - q_disk) / (1.0 + q_disk)
-    elif ellipticity_type == 2:
-        ellipticity_disk = (1.0 - q_disk**2) / (1.0 + q_disk**2)
-    elif ellipticity_type == 3:
-        ellipticity_disk = -jnp.log(q_disk)
-    else:
-        raise ValueError(
-            f"Invalid ellipticity_type: {ellipticity_type}. Must be 0, 1, 2, or 3."
-        )
 
     a_bulge = r50_bulge
     b_bulge = bulge_axis_ratios.b_over_a * a_bulge
     c_bulge = bulge_axis_ratios.c_over_a * a_bulge
 
-    A_bulge, B_bulge, C_bulge = epk._compute_2d_ellipse_params(
-        a_bulge, b_bulge, c_bulge, mu_proj, phi_proj, omega_proj, envelop=envelop
+    disk_ellipse = epk.compute_ellipse2d_in_sim_frame(
+        A,
+        B,
+        C,
+        a_disk,
+        b_disk,
+        c_disk,
+        obs_x,
+        obs_y,
+        envelope=envelope,
+        ellipticity_type=ellipticity_type,
     )
-    alpha_bulge, beta_bulge = epk._calculate_ellipse2d_axes(A_bulge, B_bulge, C_bulge)
-    q_bulge = beta_bulge / alpha_bulge
-    if ellipticity_type == 0:
-        ellipticity_bulge = 1.0 - q_bulge
-    elif ellipticity_type == 1:
-        ellipticity_bulge = (1.0 - q_bulge) / (1.0 + q_bulge)
-    elif ellipticity_type == 2:
-        ellipticity_bulge = (1.0 - q_bulge**2) / (1.0 + q_bulge**2)
-    elif ellipticity_type == 3:
-        ellipticity_bulge = -jnp.log(q_bulge)
-    else:
-        raise ValueError(
-            f"Invalid ellipticity_type: {ellipticity_type}. Must be 0, 1, 2, or 3."
-        )
 
-    # How to deal with bulge-disk misalignment?
-    # psi_disk_key, psi_bulge_key = jran.split(ran_key, 2)
-    # psi_disk = jran.uniform(psi_disk_key, minval=-jnp.pi, maxval=jnp.pi, shape=n)
-    # psi_noise_rad = jnp.deg2rad(psi_noise_deg)
-    # delta_psi_rad = jran.normal(psi_bulge_key, shape=n) * psi_noise_rad
-    # psi_bulge = psi_disk + delta_psi_rad
+    bulge_ellipse = epk.compute_ellipse2d_in_sim_frame(
+        A,
+        B,
+        C,
+        a_bulge,
+        b_bulge,
+        c_bulge,
+        obs_x,
+        obs_y,
+        envelope=envelope,
+        ellipticity_type=ellipticity_type,
+    )
+
+    # inject a random misalignment between the disk and bulge position angles
     psi_noise_rad = jnp.deg2rad(psi_noise_deg)
     delta_psi_rad = jran.normal(ran_key, shape=n) * psi_noise_rad
-    psi_disk = epk._calculate_ellipse2d_psi(A_disk, B_disk, C_disk)
-    psi_bulge = epk._calculate_ellipse2d_psi(A_bulge, B_bulge, C_bulge) + delta_psi_rad
+    new_bulge_psi = bulge_ellipse.psi + delta_psi_rad
+    # psi is an axial angle (period pi): wrap back into [-π/2, π/2) like disk psi
+    new_bulge_psi = jnp.mod(new_bulge_psi + jnp.pi / 2, jnp.pi) - jnp.pi / 2
+    new_bulge_e_alpha, new_bulge_e_beta = epk._get_xy_coords_of_projected_semi_axes(
+        new_bulge_psi
+    )
+    # rotate the quadratic-form coefficients too, so they describe the same ellipse
+    new_bulge_A_coeff, new_bulge_B_coeff, new_bulge_C_coeff = (
+        epk._quadratic_coeffs_from_axes(
+            bulge_ellipse.alpha, bulge_ellipse.beta, new_bulge_psi
+        )
+    )
+    bulge_ellipse = bulge_ellipse._replace(
+        psi=new_bulge_psi,
+        e_alpha=new_bulge_e_alpha,
+        e_beta=new_bulge_e_beta,
+        A=new_bulge_A_coeff,
+        B=new_bulge_B_coeff,
+        C=new_bulge_C_coeff,
+    )
 
-    e_alpha_disk, e_beta_disk = epk._get_xy_coords_of_projected_semi_axes(psi_disk)
-    e_alpha_bulge, e_beta_bulge = epk._get_xy_coords_of_projected_semi_axes(psi_bulge)
-
-    # Now we generate the inclination angles.
-    # For the disk, it is the disk inclination angle,
-    # which is the angle between the disk normal (C) and the LoS.
-    mu_inclination_disk = jnp.abs(mu_proj)
-    # For the bulge, it is the angle between the bulge major axis
-    # (A) and the LoS.
+    # Inclination angles, as μ = cos(i): for the disk, the angle between its
+    # normal (minor axis C) and the LoS; for the bulge, between its major axis
+    # (A) and the LoS. The sign of the LoS does not matter, hence the abs.
+    mu_inclination_disk = jnp.abs(jnp.sum(C * obs_z, axis=-1))
     mu_inclination_bulge = jnp.abs(jnp.sum(A * obs_z, axis=-1))
 
     disk_ellipse = Ellipse2DParams(
-        alpha_disk,
-        beta_disk,
-        psi_disk,
-        ellipticity_disk,
-        e_alpha_disk,
-        e_beta_disk,
-        A_disk,
-        B_disk,
-        C_disk,
-        mu_inclination_disk,
-        disk_axis_ratios.b_over_a,
-        disk_axis_ratios.c_over_a,
+        **disk_ellipse._asdict(),
+        mu_inclination=mu_inclination_disk,
+        b_over_a=disk_axis_ratios.b_over_a,
+        c_over_a=disk_axis_ratios.c_over_a,
     )
-
     bulge_ellipse = Ellipse2DParams(
-        alpha_bulge,
-        beta_bulge,
-        psi_bulge,
-        ellipticity_bulge,
-        e_alpha_bulge,
-        e_beta_bulge,
-        A_bulge,
-        B_bulge,
-        C_bulge,
-        mu_inclination_bulge,
-        bulge_axis_ratios.b_over_a,
-        bulge_axis_ratios.c_over_a,
+        **bulge_ellipse._asdict(),
+        mu_inclination=mu_inclination_bulge,
+        b_over_a=bulge_axis_ratios.b_over_a,
+        c_over_a=bulge_axis_ratios.c_over_a,
     )
 
     return disk_ellipse, bulge_ellipse

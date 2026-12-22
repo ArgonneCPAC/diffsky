@@ -416,7 +416,7 @@ def add_metadata_dbk_morphology_columns(metadata):
     )
     metadata["psi_disk"] = (
         str(u.dimensionless_unscaled),
-        "Angular coordinate of projected semi-major axis of the disk, where 0<ψ<2π",
+        "Angular coordinate of projected semi-major axis of the disk, where -π/2<=ψ<π/2",
     )
     metadata["mu_inclination_disk"] = (
         str(u.dimensionless_unscaled),
@@ -437,7 +437,7 @@ def add_metadata_dbk_morphology_columns(metadata):
     )
     metadata["psi_bulge"] = (
         str(u.dimensionless_unscaled),
-        "Angular coordinate of projected semi-major axis of the bulge, where 0<ψ<2π",
+        "Angular coordinate of projected semi-major axis of the bulge, where -π/2<=ψ<π/2",
     )
     metadata["mu_inclination_bulge"] = (
         str(u.dimensionless_unscaled),
