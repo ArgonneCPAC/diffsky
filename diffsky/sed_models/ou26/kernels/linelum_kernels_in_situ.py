@@ -125,7 +125,9 @@ def _photline_kern(
         spspop_params.dustpop_params,
         scatter_params,
     )
-    dust_ftrans_lines_mc = _dust_res_mc[0]
+    dust_ftrans_lines_mc = sspwk.apply_ha_dust_from_mass(
+        _dust_res_mc[0], line_wave_table, phot_kern_results.logsm_obs
+    )
 
     # Calculate mean fractional change to the SSP line luminosities for each galaxy
     # L'_SSP(λ_eff) = L_SSP(λ_eff) & F_SSP(λ_eff)
@@ -181,7 +183,9 @@ def _photline_kern(
         spspop_params.dustpop_params,
         scatter_params,
     )
-    dust_ftrans_lines_q = _dust_res_q[0]
+    dust_ftrans_lines_q = sspwk.apply_ha_dust_from_mass(
+        _dust_res_q[0], line_wave_table, phot_kern_results.diffstar_info_q.logsm_obs
+    )
 
     linelum_q = sspwk._compute_linelum_from_weights(
         phot_kern_results.diffstar_info_q.logsm_obs,
@@ -203,7 +207,9 @@ def _photline_kern(
         spspop_params.dustpop_params,
         scatter_params,
     )
-    dust_ftrans_lines_ms = _dust_res_ms[0]
+    dust_ftrans_lines_ms = sspwk.apply_ha_dust_from_mass(
+        _dust_res_ms[0], line_wave_table, phot_kern_results.diffstar_info_ms.logsm_obs
+    )
 
     linelum_ms = sspwk._compute_linelum_from_weights(
         phot_kern_results.diffstar_info_ms.logsm_obs,
