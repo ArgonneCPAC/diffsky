@@ -24,15 +24,23 @@ DEFAULT_FREQBURST_PDICT = OrderedDict(
 
 LGSM_X0_BOUNDS = (9.0, 11.0)
 LGSSFR_X0_BOUNDS = (-12.0, -8.0)
+
+# Limits on the output of double_sigmoid_monotonic
+# The upper limit gives freqburst < 0.975
 SUFQB_BOUNDS = (-10.0, 0.5)
+
+# Limits on the four sufqb_logsm_ylo/yhi params
+# These are unbounded inputs to double_sigmoid_monotonic, which applies SUFQB_BOUNDS
+# The limits are wide so that SUFQB_BOUNDS is not applied twice
+U_SUFQB_BOUNDS = (-100.0, 100.0)
 
 FREQBURST_PBOUNDS_PDICT = OrderedDict(
     sufqb_logsm_x0=LGSM_X0_BOUNDS,
     sufqb_logssfr_x0=LGSSFR_X0_BOUNDS,
-    sufqb_logsm_ylo_q=SUFQB_BOUNDS,
-    sufqb_logsm_ylo_ms=SUFQB_BOUNDS,
-    sufqb_logsm_yhi_q=SUFQB_BOUNDS,
-    sufqb_logsm_yhi_ms=SUFQB_BOUNDS,
+    sufqb_logsm_ylo_q=U_SUFQB_BOUNDS,
+    sufqb_logsm_ylo_ms=U_SUFQB_BOUNDS,
+    sufqb_logsm_yhi_q=U_SUFQB_BOUNDS,
+    sufqb_logsm_yhi_ms=U_SUFQB_BOUNDS,
 )
 
 

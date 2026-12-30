@@ -332,10 +332,42 @@ def _compute_obs_flux_from_weights(
     return photflux_galpop
 
 
+# If True, H-alpha dust follows stellar mass instead of the continuum dust model
+HA_DUST_FROM_MASS = True
+HA_WAVE_AA = 6564.723
+
+
+@jjit
+def apply_ha_dust_from_mass(dust_ftrans_lines, line_wave_table, logsm_obs):
+    """Replace the dust transmission of H-alpha with the total A_Ha from
+    Table 4 of Garn & Best (2010). Other lines are unchanged.
+
+    dust_ftrans_lines : shape (n_gal, n_line, n_age)
+    """
+    if not HA_DUST_FROM_MASS:
+        return dust_ftrans_lines
+
+    # below 10^8.7 the polynomial turns back up, so hold it constant
+    x = jnp.clip(logsm_obs - 10.0, -1.3, 1.5)
+    a_ha = 0.91 + 0.77 * x + 0.11 * x**2 - 0.09 * x**3
+    is_ha = jnp.abs(line_wave_table - HA_WAVE_AA) < 2.0
+
+    n_gal, n_line, n_age = dust_ftrans_lines.shape
+    is_ha = jnp.broadcast_to(is_ha.reshape(1, -1, 1), (n_gal, n_line, n_age))
+    ftrans_ha = 10 ** (-0.4 * a_ha)
+    ftrans_ha = jnp.broadcast_to(ftrans_ha.reshape(-1, 1, 1), (n_gal, n_line, n_age))
+    return jnp.where(
+        is_ha,
+        ftrans_ha,
+        dust_ftrans_lines,
+    )
+
+
 @jjit
 def _compute_linelum_from_weights(
     logsm_obs,
     frac_trans,
+    frac_ssp_err,
     ssp_data,
     ssp_weights,
 ):
@@ -346,9 +378,9 @@ def _compute_linelum_from_weights(
 
     n_gal = logsm_obs.size
     mstar = 10 ** logsm_obs.reshape((n_gal, 1))
-    s = "mal,gma,gla->gl"
+    s = "mal,gma,gla,gl->gl"
     linelum_galpop_cgs = mstar * jnp.einsum(
-        s, ssp_data.ssp_emline_luminosity, ssp_weights, frac_trans
+        s, ssp_data.ssp_emline_luminosity, ssp_weights, frac_trans, frac_ssp_err
     )
 
     return linelum_galpop_cgs
