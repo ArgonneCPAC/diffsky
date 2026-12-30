@@ -24,15 +24,23 @@ DEFAULT_FBURSTPOP_PDICT = OrderedDict(
 
 LGSM_X0_BOUNDS = (8.0, 12.0)
 LGSSFR_X0_BOUNDS = (-12.0, -8.0)
-SUFB_BOUNDS = (-15.0, -2.0)
+
+# Limits on the output of double_sigmoid_monotonic
+# The upper limit gives fburst < 0.096, within LGFBURST_MAX = -1 in dsps
+SUFB_BOUNDS = (-15.0, -2.3)
+
+# Limits on the four sufb_logsm_ylo/yhi params
+# These are unbounded inputs to double_sigmoid_monotonic, which applies SUFB_BOUNDS
+# The limits are wide so that SUFB_BOUNDS is not applied twice
+U_SUFB_BOUNDS = (-100.0, 100.0)
 
 FBURSTPOP_PBOUNDS_PDICT = OrderedDict(
     sufb_logsm_x0=LGSM_X0_BOUNDS,
     sufb_logssfr_x0=LGSSFR_X0_BOUNDS,
-    sufb_logsm_ylo_q=SUFB_BOUNDS,
-    sufb_logsm_ylo_ms=SUFB_BOUNDS,
-    sufb_logsm_yhi_q=SUFB_BOUNDS,
-    sufb_logsm_yhi_ms=SUFB_BOUNDS,
+    sufb_logsm_ylo_q=U_SUFB_BOUNDS,
+    sufb_logsm_ylo_ms=U_SUFB_BOUNDS,
+    sufb_logsm_yhi_q=U_SUFB_BOUNDS,
+    sufb_logsm_yhi_ms=U_SUFB_BOUNDS,
 )
 
 
